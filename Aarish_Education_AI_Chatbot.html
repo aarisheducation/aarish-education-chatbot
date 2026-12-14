@@ -1,0 +1,2092 @@
+<!DOCTYPE html>
+<html lang="en"><head><script data-bard-client-injected="true">
+  document.addEventListener('input', (event) => {
+    if (event.target && (event.target.isContentEditable || event.target.hasAttribute('contenteditable'))) {
+      const clonedDoc = document.cloneNode(true);
+      const injectedScripts = clonedDoc.querySelectorAll('[data-bard-client-injected="true"]');
+      injectedScripts.forEach(el => el.remove());
+      window.parent.postMessage({
+        type: 'inlineEdit',
+        html: '<!DOCTYPE html>\n' + clonedDoc.documentElement.outerHTML
+      }, '*');
+    }
+  });
+</script><script data-bard-client-injected="true">(function(){'use strict';window.addEventListener("message",a=>{a.data&&a.data.type==="SUPPLEMENTAL_DATA_UPDATE"&&window.dispatchEvent(new CustomEvent("supplementaldataupdate",{detail:a.data.data}))});}).call(this);
+</script><script data-bard-client-injected="true">(function() {
+  const SCROLL_KEYS = new Set([
+    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+    ' ', 'Spacebar', 'PageUp', 'PageDown', 'Home', 'End',
+  ]);
+  const HORIZONTAL_KEYS = new Set(['ArrowLeft', 'ArrowRight']);
+
+  function isTextEntryTarget(target) {
+    if (!target) return false;
+    const tagName = target.tagName;
+    return tagName === 'INPUT' || tagName === 'TEXTAREA' ||
+        tagName === 'SELECT' || target.isContentEditable === true;
+  }
+
+  // An element absorbs the key only if it both overflows on the axis being
+  // scrolled and is configured to scroll on that axis. The cheap dimension
+  // test runs first because getComputedStyle forces a style recalc, and this
+  // runs on every keypress. Each axis is read from its own longhand: the
+  // 'overflow' shorthand serializes as two values when the axes differ, which
+  // is the common 'overflow-x: hidden; overflow-y: auto' pane.
+  function canScroll(node, horizontal) {
+    const overflows = horizontal ? node.scrollWidth > node.clientWidth
+                                 : node.scrollHeight > node.clientHeight;
+    if (!overflows) return false;
+    const style = window.getComputedStyle(node);
+    const overflow = horizontal ? style.overflowX : style.overflowY;
+    return overflow === 'auto' || overflow === 'scroll';
+  }
+
+  // Walks up from the event target so nested scrollers keep their behavior.
+  // <body> is included because pages that pin the root height make it the
+  // scroll container.
+  function hasScrollableAncestor(target, horizontal) {
+    let node = target;
+    while (node && node !== document.documentElement) {
+      if (canScroll(node, horizontal)) return true;
+      node = node.parentElement;
+    }
+    return false;
+  }
+
+  function rootCanScroll(horizontal) {
+    const scroller = document.scrollingElement || document.documentElement;
+    if (!scroller) return false;
+    // Tolerate a pixel of rounding so subpixel layouts do not look scrollable.
+    return horizontal ? scroller.scrollWidth > window.innerWidth + 1
+                      : scroller.scrollHeight > window.innerHeight + 1;
+  }
+
+  window.addEventListener('keydown', function(event) {
+    if (!SCROLL_KEYS.has(event.key)) return;
+    if (event.defaultPrevented) return;
+    // Alt and Meta turn arrows into browser history navigation, and Ctrl is
+    // reserved for shortcuts, so none of them are scroll intent.
+    if (event.altKey || event.metaKey || event.ctrlKey) return;
+
+    const target = event.target;
+    if (isTextEntryTarget(target)) return;
+
+    // Anything that can still absorb the scroll gets to keep it.
+    const horizontal = HORIZONTAL_KEYS.has(event.key);
+    if (rootCanScroll(horizontal)) return;
+    if (hasScrollableAncestor(target, horizontal)) return;
+
+    event.preventDefault();
+  }, {capture: true, passive: false});
+})();</script><script data-bard-client-injected="true">
+let realOriginalGetUserMedia = null;
+if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+  realOriginalGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+}
+
+(function() {
+  if (navigator.mediaDevices && navigator.mediaDevices.__proto__) {
+    try {
+      Object.defineProperty(navigator.mediaDevices.__proto__, 'getUserMedia', {
+        get: function() {
+          return undefined; // Or throw an error
+        },
+        configurable: false
+      });
+    } catch (error) {
+      console.error("Error defining prototype getter:", error);
+    }
+  }
+})();
+
+(function() {
+  const pendingMediaResolvers = {};
+  let nextMediaPromiseId = 0;
+
+  function requestMediaPermissions(constraints) {
+    const mediaPromiseId = nextMediaPromiseId++;
+    const promise = new Promise((resolve, reject) => {
+      pendingMediaResolvers[mediaPromiseId] = (granted) => {
+        delete pendingMediaResolvers[mediaPromiseId];
+        resolve(granted);
+      };
+    });
+
+    window.parent.postMessage({
+      type: 'requestMediaPermission',
+      constraints: constraints,
+      promiseId: mediaPromiseId,
+    }, '*');
+
+    return promise;
+  }
+
+  let originalGetUserMedia = realOriginalGetUserMedia;
+
+  function interceptGetUserMedia() {
+    if (navigator.mediaDevices) {
+      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+        value: function(constraints) {
+          return requestMediaPermissions(constraints).then((granted) => {
+            if (granted) {
+              if (originalGetUserMedia) {
+                return originalGetUserMedia(constraints);
+              } else {
+                throw new Error("Original getUserMedia not available.");
+              }
+            } else {
+              throw new DOMException('Permission denied', 'NotAllowedError');
+            }
+          });
+        },
+        writable: false,
+        configurable: false
+      });
+    }
+  }
+
+  interceptGetUserMedia();
+
+  const observer = new MutationObserver(function(mutationsList, observer) {
+    for (const mutation of mutationsList) {
+      if (mutation.type === 'reconfigured' && mutation.name === 'getUserMedia' && mutation.object === navigator.mediaDevices) {
+        interceptGetUserMedia();
+      } else if (mutation.type === 'attributes' && mutation.attributeName === 'getUserMedia' && mutation.target === navigator.mediaDevices) {
+        interceptGetUserMedia();
+      } else if (mutation.type === 'childList' && mutation.addedNodes) {
+        mutation.addedNodes.forEach(node => {
+          if (node === navigator.mediaDevices) {
+            interceptGetUserMedia();
+          }
+        });
+      }
+    }
+  });
+
+  function interceptSpeechRecognition() {
+    if (!window.SpeechRecognition && !window.webkitSpeechRecognition) {
+      return;
+    }
+
+    const OriginalSpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    const SpeechRecognitionWrapper = function(...args) {
+      const recognizer = new OriginalSpeechRecognition(...args);
+      const originalStart = recognizer.start.bind(recognizer);
+
+      recognizer.start = function() {
+        requestMediaPermissions({ audio: true }).then(granted => {
+          if (granted) {
+            originalStart();
+          } else {
+            const errorEvent = new SpeechRecognitionErrorEvent('error');
+            errorEvent.error = 'not-allowed'; // This is the standard error for permission denial.
+            recognizer.dispatchEvent(errorEvent);
+          }
+        });
+      };
+
+      return recognizer;
+    };
+
+    SpeechRecognitionWrapper.prototype = OriginalSpeechRecognition.prototype;
+    SpeechRecognitionWrapper.prototype.constructor = SpeechRecognitionWrapper;
+
+    if (window.SpeechRecognition) {
+      window.SpeechRecognition = SpeechRecognitionWrapper;
+    }
+    if (window.webkitSpeechRecognition) {
+      window.webkitSpeechRecognition = SpeechRecognitionWrapper;
+    }
+  }
+
+  interceptSpeechRecognition();
+
+  window.addEventListener('message', function(event) {
+    if (event.data) {
+      if (event.data.type === 'resolveMediaPermission') {
+        const { promiseId, granted } = event.data;
+        if (pendingMediaResolvers[promiseId]) {
+          pendingMediaResolvers[promiseId](granted);
+        }
+      }
+    }
+  });
+
+})();</script><script ws-interception-config="{&quot;parentOrigin&quot;:&quot;https://gemini.google.com&quot;,&quot;proxiedDomains&quot;:[]}" data-bard-client-injected="true">(function(){'use strict';var u=typeof Object.defineProperties=="function"?Object.defineProperty:function(b,d,e){if(b==Array.prototype||b==Object.prototype)return b;b[d]=e.value;return b};function v(b){b=["object"==typeof globalThis&&globalThis,b,"object"==typeof window&&window,"object"==typeof self&&self,"object"==typeof global&&global];for(var d=0;d<b.length;++d){var e=b[d];if(e&&e.Math==Math)return e}throw Error("Cannot find global object");}var w=v(this);
+function y(b,d){if(d)a:{var e=w;b=b.split(".");for(var h=0;h<b.length-1;h++){var k=b[h];if(!(k in e))break a;e=e[k]}b=b[b.length-1];h=e[b];d=d(h);d!=h&&d!=null&&u(e,b,{configurable:!0,writable:!0,value:d})}}function z(b){function d(h){return b.next(h)}function e(h){return b.throw(h)}return new Promise(function(h,k){function m(n){n.done?h(n.value):Promise.resolve(n.value).then(d,e).then(m,k)}m(b.next())})}y("globalThis",function(b){return b||w});/*
+
+ Copyright The Closure Library Authors.
+ SPDX-License-Identifier: Apache-2.0
+*/
+function A(b,d){function e(){}e.prototype=d.prototype;b.i=d.prototype;b.prototype=new e;b.prototype.constructor=b;b.h=function(h,k,m){for(var n=Array(arguments.length-2),p=2;p<arguments.length;p++)n[p-2]=arguments[p];return d.prototype[k].apply(h,n)}};function B(b,d,e="*"){function h(a){if(typeof a==="string")return F.encode(a).buffer;if(a instanceof ArrayBuffer)return a.slice(0);if(ArrayBuffer.isView(a))return a.buffer.slice(a.byteOffset,a.byteOffset+a.byteLength);throw Error("Invalid data type");}function k(a){a=h(a);var f={type:"send",data:new Uint8Array(a)},g;(g=r)==null||g.postMessage(f,[a])}function m(){if(!r)throw Error("Data port not captured yet.");r.onmessage=a=>{if(a.data.type==="message"){a=new MessageEvent("message",{data:G.decode(a.data.data)});
+let f;(f=c.onmessage)==null||f.call(c,a);c.dispatchEvent(a)}}}function n(){if(!t)throw Error("Control port not captured yet.");t.onmessage=a=>{switch(a.data.type){case "open":l=1;var f=new Event("open"),g;(g=c.onopen)==null||g.call(c,f);c.dispatchEvent(f);q.forEach(H=>{k(H)});q=[];break;case "close":g=a.data;l=3;g=new CloseEvent("close",{code:g.code,reason:g.reason,wasClean:g.wasClean});(f=c.onclose)==null||f.call(c,g);c.dispatchEvent(g);break;case "error":l=3;f=new Event("error");let x;(x=c.onerror)==
+null||x.call(c,f);c.dispatchEvent(f)}}}function p(a){return z(function*(){var f=new MessageChannel;t=f.port1;var g=new MessageChannel;r=g.port1;n();m();window.parent.postMessage({type:"websocket_open",portOrdering:["control","data"],url:b,protocols:a||[],connectionId:I},e,[f.port2,g.port2])}())}var c=Reflect.construct(EventTarget,[],new.target);c.CONNECTING=0;c.OPEN=1;c.CLOSING=2;c.CLOSED=3;c.url=b;c.binaryType="arraybuffer";c.protocol="";c.extensions="";var l=0,t=null,r=null,q=[],F=new TextEncoder,
+G=new TextDecoder;c.onopen=null;c.onmessage=null;c.onclose=null;c.onerror=null;Object.defineProperty(c,"readyState",{get:()=>l,enumerable:!0,configurable:!0});Object.defineProperty(c,"bufferedAmount",{get:()=>{var a=0;q.forEach(f=>{a+=typeof f==="string"?f.length:f.byteLength});return a},enumerable:!0,configurable:!0});var I=function(){var a;return((a=globalThis.crypto)==null?0:a.randomUUID)?globalThis.crypto.randomUUID():"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,f=>{var g=Math.random()*
+16|0;return(f==="x"?g:g&3|8).toString(16)})}();c.send=a=>{if(l===1)a instanceof Blob?a.arrayBuffer().then(f=>{k(f)}):k(a);else if(l===0)if(typeof a==="string")q.push(a);else if(a instanceof ArrayBuffer||ArrayBuffer.isView(a))q.push(h(a));else throw Error("Sending Blob is not supported before the connection is open.");else console.debug("WebSocket send called in CLOSING or CLOSED state; ignored.")};c.close=(a=1E3,f="")=>{if(l!==2&&l!==3){l=2;a={type:"close",code:a,reason:f,wasClean:a===1E3};var g;
+(g=t)==null||g.postMessage(a)}};Promise.resolve().then(()=>p(d));return c}A(B,EventTarget);var C=document.currentScript,D=C==null?void 0:C.getAttribute("ws-interception-config");if(!D)throw Error("WebSocket Interceptor: Missing ws-interception-config attribute in the script tag.");var E=JSON.parse(D);if(!E.parentOrigin||typeof E.parentOrigin!=="string")throw Error("WebSocket Interceptor: Invalid parentOrigin in ws-interception-config");
+(function(b){var d=Object.getOwnPropertyDescriptor(window,"WebSocket");if(!d||d.writable||d.configurable)d=Object.assign(function(e,h){try{let k=(new URL(e)).hostname;if(b.proxiedDomains.some(m=>k===m||k.endsWith(`.${m}`)))return new B(e,h,b.parentOrigin)}catch(k){throw window.parent.postMessage({type:"websocket_blocked",url:e,reason:"blocked_invalid_url"},b.parentOrigin),new DOMException(`WebSocket connection to '${e}' is not allowed in Canvas.`,"SecurityError");}window.parent.postMessage({type:"websocket_blocked",
+url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMException(`WebSocket connection to '${e}' is not allowed in Canvas.`,"SecurityError");},{CONNECTING:0,OPEN:1,CLOSING:2,CLOSED:3}),Object.defineProperty(window,"WebSocket",{value:d,writable:!1,configurable:!1})})({proxiedDomains:E.proxiedDomains||[],parentOrigin:E.parentOrigin});}).call(this);
+</script><script data-bard-client-injected="true">((function(modelInformation) {
+  const originalFetch = window.fetch;
+  // TODO: b/421908508 - Move these out of the script and match all generative AI model calls.
+  let googleLlmBaseApiUrls = [
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.textModelName + ':streamGenerateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.textModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageModelName + ':predict',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageModelName + ':predictLongRunning',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageEditModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageTransformModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.videoModelName + ':predict',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.videoModelName + ':predictLongRunning',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.ttsModelName + ':generateContent',
+  ];
+  modelInformation.deprecatedTextModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+    );
+  });
+  modelInformation.deprecatedImageModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':predict',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':predictLongRunning',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+  modelInformation.deprecatedGenerateImageModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+  modelInformation.deprecatedImageTransformModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+
+  const pendingFetchResolvers = {};
+  let nextPromiseId = 0;
+
+  function handleStringInput(input, optionsArgument) {
+    const actualUrl = input;
+    const fetchCallArgs = [actualUrl, optionsArgument];
+    const effectiveOptions = optionsArgument || {};
+    const bodyForApiKeyCheck = effectiveOptions.body;
+    const bodyForPostMessage = effectiveOptions.body;
+    return { actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage };
+  }
+
+  function handleRequestInput(input, optionsArgument) {
+    const actualUrl = input.url;
+    const fetchCallArgs = [input, optionsArgument];
+    const effectiveOptions = { method: input.method, headers: new Headers(input.headers) };
+    let bodyForApiKeyCheck;
+    let bodyForPostMessage;
+
+    if (optionsArgument) {
+      if (optionsArgument.method) effectiveOptions.method = optionsArgument.method;
+      if (optionsArgument.headers) effectiveOptions.headers = new Headers(optionsArgument.headers);
+      if ('body' in optionsArgument) {
+        bodyForApiKeyCheck = optionsArgument.body;
+        bodyForPostMessage = optionsArgument.body;
+      } else {
+        bodyForApiKeyCheck = undefined;
+        bodyForPostMessage = input.body;
+      }
+    } else {
+      bodyForApiKeyCheck = undefined;
+      bodyForPostMessage = input.body;
+    }
+    return { actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage };
+  }
+
+  window.fetch = function(input, optionsArgument) {
+    let actualUrl;
+    let fetchCallArgs;
+    let effectiveOptions = {};
+    let bodyForApiKeyCheck;
+    let bodyForPostMessage;
+
+    if (typeof input === 'string') {
+      ({actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage} = handleStringInput(input, optionsArgument));
+    } else if (input instanceof Request) {
+      ({actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage} = handleRequestInput(input, optionsArgument));
+    } else {
+      return originalFetch.apply(window, [input, optionsArgument]);
+    }
+
+    effectiveOptions.method = effectiveOptions.method || 'GET';
+    if (!effectiveOptions.headers) {
+      effectiveOptions.headers = new Headers();
+    }
+
+
+    if (typeof actualUrl === 'string' && googleLlmBaseApiUrls.some((url) => actualUrl.startsWith(url))) {
+      let apiKeyIsNull = true;
+
+      const regex = new RegExp("models/([^:]+)");
+      const modelNameMatch = actualUrl.match(regex);
+      const modelName = modelNameMatch ? modelNameMatch[1] : 'unspecified';
+
+
+      try {
+        const urlObject = new URL(actualUrl);  // Use URL object for robust parsing
+        const apiKeyParam = urlObject.searchParams.get('key');
+        if (apiKeyParam) {
+          apiKeyIsNull = false;
+        }
+      } catch (e) {
+        // Continue checks even if URL parsing fails
+      }
+
+      if (apiKeyIsNull && effectiveOptions.headers) {
+        const h = new Headers(effectiveOptions.headers);
+        const apiKeyHeaderValue = h.get('X-API-Key') || h.get('x-api-key');
+        if (apiKeyHeaderValue) {
+          apiKeyIsNull = false;
+          return originalFetch.apply(window, fetchCallArgs);
+        }
+      }
+
+      if (apiKeyIsNull && effectiveOptions.method && ['POST', 'PUT', 'PATCH'].includes(effectiveOptions.method.toUpperCase()) && typeof bodyForApiKeyCheck === 'string') {
+        try {
+          const bodyData = JSON.parse(bodyForApiKeyCheck);
+          if (bodyData && bodyData.apiKey) {
+            apiKeyIsNull = false;
+            return originalFetch.apply(window, fetchCallArgs);
+          }
+        } catch (e) {
+          // Ignore JSON parsing errors
+        }
+      }
+
+      if(apiKeyIsNull) {
+        const promiseId = nextPromiseId++;
+        const promise = new Promise((resolve) => {
+          pendingFetchResolvers[promiseId] = (resolvedResponse) => {
+            delete pendingFetchResolvers[promiseId];
+            resolve(resolvedResponse);
+          };
+        });
+
+        let serializedBodyForPostMessage;
+        if (typeof bodyForPostMessage === 'string' || bodyForPostMessage == null) {
+            serializedBodyForPostMessage = bodyForPostMessage;
+        } else if (bodyForPostMessage instanceof ReadableStream) {
+            serializedBodyForPostMessage = null;
+        } else {
+            try {
+                serializedBodyForPostMessage = JSON.stringify(bodyForPostMessage);
+            } catch (e) {
+                serializedBodyForPostMessage = null;
+            }
+        }
+
+        const messageOptions = {
+            method: effectiveOptions.method,
+            headers: Object.fromEntries(new Headers(effectiveOptions.headers).entries()),
+            body: serializedBodyForPostMessage
+        };
+
+        window.parent.postMessage({
+          type: 'requestFetch',
+          url: actualUrl,
+          modelName: modelName,
+          options: messageOptions,
+          promiseId: promiseId,
+        }, '*');
+
+        return promise;
+      }
+      return originalFetch.apply(window, fetchCallArgs);
+    }
+    return originalFetch.apply(window, fetchCallArgs);
+  };
+
+  window.addEventListener('message', function(event) {
+    if (event.data && event.data.type === 'resolveFetch') {
+      const { promiseId, response } = event.data;
+      if (pendingFetchResolvers[promiseId]) {
+        try {
+          const reconstructedResponse = new Response(response.body, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: new Headers(response.headers),
+          });
+          pendingFetchResolvers[promiseId](reconstructedResponse);
+        } catch (error) {
+          pendingFetchResolvers[promiseId](new Response(null, { status: 500, statusText: "Interceptor Response Reconstruction Error" }));
+        }
+      }
+    }
+  });
+
+}))({"textModelName":"gemini-3.5-flash-lite","imageModelName":"imagen-4.0-generate-001","imageEditModelName":"gemini-3.1-flash-image","imageTransformModelName":"gemini-3-pro-image","videoModelName":"veo-2.0-generate-001","ttsModelName":"gemini-2.5-flash-preview-tts","deprecatedTextModelNames":["gemini-2.0-flash","gemini-2.5-flash","gemini-2.5-flash-preview-04-17","gemini-2.5-flash-preview-05-20","gemini-2.5-flash-preview-09-2025","gemini-3-flash-preview","gemini-3.8-flash"],"deprecatedImageModelNames":["imagen-3.0-generate-001","imagen-3.0-generate-002"],"deprecatedGenerateImageModelNames":["gemini-2.5-flash-image-preview","gemini-2.5-flash-image","gemini-3.1-flash-image-preview"],"deprecatedImageTransformModelNames":["gemini-3-pro-image-preview-11-2025"]})</script><script data-bard-client-injected="true">(function() {
+  const OVERLAY_SELECTOR =
+    'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"]';
+
+  function isVisibleOverlay(element) {
+    if (element.closest('[hidden], [aria-hidden="true"], [inert]')) {
+      return false;
+    }
+    if (window.getComputedStyle(element).visibility === 'hidden') {
+      return false;
+    }
+    for (let cur = element; cur; cur = cur.parentElement) {
+      if (window.getComputedStyle(cur).display === 'none') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function hasOpenOverlay() {
+    const candidates = document.querySelectorAll(OVERLAY_SELECTOR);
+    for (let i = 0; i < candidates.length; i++) {
+      if (isVisibleOverlay(candidates[i])) {
+        return true;
+      }
+    }
+    try {
+      if (document.querySelector('[popover]:popover-open')) {
+        return true;
+      }
+    } catch (e) {
+      // Ignore engines that do not support :popover-open.
+    }
+    return false;
+  }
+
+  function isNonEmptySearchInput(target) {
+    return (
+      Boolean(target) &&
+      target.tagName === 'INPUT' &&
+      typeof target.type === 'string' &&
+      target.type.toLowerCase() === 'search' &&
+      typeof target.value === 'string' &&
+      target.value.length > 0
+    );
+  }
+
+  function shouldIgnoreEscape(event) {
+    return (
+      event.key !== 'Escape' ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.isComposing ||
+      event.repeat ||
+      event.keyCode === 229 ||
+      isNonEmptySearchInput(event.target)
+    );
+  }
+
+  let shouldIgnoreCaptureState = false;
+
+  window.addEventListener(
+    'keydown',
+    function(event) {
+      if (event.key === 'Escape') {
+        shouldIgnoreCaptureState =
+          hasOpenOverlay() || isNonEmptySearchInput(event.target);
+      }
+    },
+    {capture: true},
+  );
+
+  window.addEventListener('keydown', function(event) {
+    if (
+      shouldIgnoreEscape(event) ||
+      event.defaultPrevented ||
+      shouldIgnoreCaptureState
+    ) {
+      return;
+    }
+    const wasBlockedOnCapture = shouldIgnoreCaptureState;
+    queueMicrotask(function() {
+      if (event.defaultPrevented || wasBlockedOnCapture) {
+        return;
+      }
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({'type': 'escapeKey'}, '*');
+      }
+    });
+  });
+})();</script><script data-bard-client-injected="true">(function() {
+  function normalizeSlug(str) {
+    try {
+      return str
+        .trim()
+        .toLowerCase()
+        .replace(/[^p{L}p{N}s_-]/gu, '')
+        .replace(/s+/g, '-');
+    } catch (e) {
+      return str
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9s_-]/g, '')
+        .replace(/s+/g, '-');
+    }
+  }
+
+  function findTargetElement(hash) {
+    if (!hash || hash === '#') {
+      return null;
+    }
+    const rawId = hash.startsWith('#') ? hash.slice(1) : hash;
+    let decodedId = rawId;
+    try {
+      decodedId = decodeURIComponent(rawId);
+    } catch (e) {
+      // Ignore URI malformed errors.
+    }
+
+    // 1. Direct ID match (raw and decoded).
+    let target = document.getElementById(rawId) || document.getElementById(decodedId);
+    if (target) {
+      return target;
+    }
+
+    // 2. Name attribute match (<a name="...">).
+    try {
+      if (typeof CSS !== 'undefined' && CSS.escape) {
+        target =
+          document.querySelector('[name="' + CSS.escape(rawId) + '"]') ||
+          document.querySelector('[name="' + CSS.escape(decodedId) + '"]');
+      } else {
+        const namedElements = document.getElementsByName(rawId);
+        if (namedElements && namedElements.length > 0) {
+          return namedElements[0];
+        }
+      }
+    } catch (e) {
+      // Ignore querySelector syntax errors.
+    }
+    if (target) {
+      return target;
+    }
+
+    // 3. Match heading text by slug (for Markdown TOCs where headings lack explicit IDs).
+    const targetSlug = normalizeSlug(decodedId);
+    if (targetSlug) {
+      for (const heading of document.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+        if (normalizeSlug(heading.textContent || '') === targetSlug) {
+          return heading;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  document.addEventListener('click', function(event) {
+    const target = event.target;
+    const anchor = target && typeof target.closest === 'function' ? target.closest('a') : null;
+    if (!anchor) {
+      return;
+    }
+
+    const href = anchor.getAttribute('href');
+    if (
+      !href ||
+      href.trim().toLowerCase().startsWith('javascript:') ||
+      anchor.hasAttribute('download')
+    ) {
+      return;
+    }
+
+    // Check if the link is an in-page hash / anchor link.
+    if (href.startsWith('#')) {
+      event.preventDefault();
+      const targetElement = findTargetElement(href);
+      if (targetElement) {
+        targetElement.scrollIntoView({behavior: 'smooth', block: 'start'});
+      }
+      return;
+    }
+
+    // Check if the URL has the same origin/pathname but with a hash.
+    try {
+      const url = new URL(anchor.href, window.location.href);
+      if (
+        url.hash &&
+        url.origin === window.location.origin &&
+        url.pathname === window.location.pathname
+      ) {
+        event.preventDefault();
+        const targetElement = findTargetElement(url.hash);
+        if (targetElement) {
+          targetElement.scrollIntoView({behavior: 'smooth', block: 'start'});
+        }
+        return;
+      }
+    } catch (e) {
+      // Fall through if URL parsing fails.
+    }
+
+    // For all external or full navigation links, prevent iframe-level navigation
+    // (which breaks in AGSA WebView or sandboxed iframes) and ensure they open
+    // safely in a new tab/window.
+    if (anchor.target !== '_blank') {
+      event.preventDefault();
+      window.open(anchor.href, '_blank', 'noopener,noreferrer');
+    }
+  }, {capture: true});
+})();</script><script data-bard-client-injected="true">(function(){'use strict';function a(){window.parent.postMessage({type:"interaction"},"*")}window.addEventListener("click",a,{capture:!0,passive:!0});window.addEventListener("touchstart",a,{capture:!0,passive:!0});window.addEventListener("keydown",a,{capture:!0,passive:!0});}).call(this);
+</script><script data-bard-client-injected="true">(function() {
+  const originalConsoleLog = console.log;
+  const originalConsoleError = console.error;
+
+    /**
+   * Normalizes an error event or a promise rejection reason into a structured error object.
+   * @param {*} errorEventOrReason The error object or reason.
+   * @return {object} Structured error data { message, name, stack }.
+   */
+  function getErrorObject(errorEventOrReason) {
+    if (errorEventOrReason instanceof Error) {
+      return {
+        message: errorEventOrReason.message,
+        name: errorEventOrReason.name,
+        stack: errorEventOrReason.stack,
+      };
+    }
+    // Fallback for non-Error objects.
+    try {
+      return {
+        message: JSON.stringify(errorEventOrReason),
+        name: 'UnknownErrorType',
+        stack: null,
+      };
+    } catch (e) {
+      return {
+        message: String(errorEventOrReason),
+        name: 'UnknownErrorTypeNonStringifiable',
+        stack: null,
+      };
+    }
+  }
+
+  /**
+   * Converts an array of arguments (from log/error) into a single string.
+   * Handles Error objects specially to include their message and stack.
+   * @param {Array<*>} args - Arguments passed to console methods.
+   * @return {string} A string representation of the arguments.
+   */
+  function stringifyArgs(args) {
+    return args
+      .map((arg) => {
+        if (arg instanceof Error) {
+          const {message, stack} = arg;
+          return `Error: ${message}${stack ? ('\nStack: ' + stack) : ''}`;
+        }
+        if (typeof arg === 'object' && arg !== null) {
+          try {
+            return JSON.stringify(arg);
+          } catch (error) {
+            return '[Circular Object]';
+          }
+        } else {
+          return String(arg);
+        }
+      })
+      .join(' ');
+  }
+
+  console.log = function(...args) {
+    const logString = stringifyArgs(args);
+    window.parent.postMessage({ type: 'log', message: logString }, '*');
+    originalConsoleLog.apply(console, args);
+  };
+
+  console.error = function(...args) {
+    let errorData;
+    if (args.length > 0 && args[0] instanceof Error) {
+      const err = args[0];
+      // If the first arg is an Error, capture its details.
+      errorData = {
+        type: 'error',
+        source: 'CONSOLE_ERROR',
+        ...getErrorObject(err),
+        rawArgsString: stringifyArgs(args.slice(1)),
+        timestamp: new Date().toISOString(),
+      };
+    } else {
+      // If not an Error object, treat all args as a general error message.
+      errorData = {
+        type: 'error',
+        source: 'CONSOLE_ERROR',
+        message: stringifyArgs(args),
+        name: 'ConsoleLoggedError',
+        stack: null,
+        timestamp: new Date().toISOString(),
+      };
+    }
+    window.parent.postMessage(errorData, '*');
+    originalConsoleError.apply(console, args);
+  };
+
+  // Listen for global unhandled synchronous errors.
+  window.addEventListener('error', function(event) {
+    const errorDetails = event.error ? getErrorObject(event.error) : {
+      message: event.message,
+      name: 'GlobalError',
+      stack: null,
+      filename: event.filename,
+      lineno: event.lineno,
+      colno: event.colno,
+    };
+
+    window.parent.postMessage({
+      type: 'error',
+      source: 'global',
+      ...errorDetails,
+      message: errorDetails.message || event.message,
+      timestamp: new Date().toISOString(),
+    }, '*');
+  });
+
+  // Listen for unhandled promise rejections (asynchronous errors).
+  window.addEventListener('unhandledrejection', function(event) {
+    const errorDetails = getErrorObject(event.reason);
+
+    window.parent.postMessage({
+      type: 'error',
+      source: 'unhandledrejection',
+      ...errorDetails,
+      message: errorDetails.message || 'Unhandled Promise Rejection',
+      timestamp: new Date().toISOString(),
+    }, '*');
+  });
+
+})();</script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aarish Education — Talking AI Student Assistant</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Plus Jakarta Sans -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@600;700;800&amp;display=swap" rel="stylesheet">
+  <!-- Font Awesome for crisp academic & UI icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            aarish: {
+              indigo: '#2E1A7A',
+              indigoDark: '#1F1056',
+              indigoLight: '#4329A8',
+              gold: '#E5A91A',
+              goldLight: '#F6C648',
+              sky: '#4DA6FF',
+              skyLight: '#EBF5FF',
+              surface: '#F8FAFC'
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            display: ['Plus Jakarta Sans', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* Custom scrollbar for sleek chat experience */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(46, 26, 122, 0.2);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(46, 26, 122, 0.4);
+    }
+
+    /* Avatar speaking & listening soundwave animations */
+    @keyframes pulseRing {
+      0% { transform: scale(0.95); opacity: 0.8; }
+      70% { transform: scale(1.22); opacity: 0; }
+      100% { transform: scale(1.25); opacity: 0; }
+    }
+
+    @keyframes soundBar {
+      0%, 100% { height: 6px; }
+      50% { height: 24px; }
+    }
+
+    @keyframes avatarBounce {
+      0%, 100% { transform: translateY(0px) scale(1); }
+      50% { transform: translateY(-3px) scale(1.03); }
+    }
+
+    .speaking-ring {
+      animation: pulseRing 1.4s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+    }
+
+    .speaking-avatar {
+      animation: avatarBounce 0.65s ease-in-out infinite;
+    }
+
+    .wave-bar {
+      width: 4px;
+      height: 6px;
+      border-radius: 9999px;
+      transition: height 0.15s ease;
+    }
+
+    .is-speaking .wave-bar:nth-child(1) { animation: soundBar 0.55s ease-in-out infinite 0.0s; }
+    .is-speaking .wave-bar:nth-child(2) { animation: soundBar 0.45s ease-in-out infinite 0.1s; }
+    .is-speaking .wave-bar:nth-child(3) { animation: soundBar 0.65s ease-in-out infinite 0.2s; }
+    .is-speaking .wave-bar:nth-child(4) { animation: soundBar 0.40s ease-in-out infinite 0.15s; }
+    .is-speaking .wave-bar:nth-child(5) { animation: soundBar 0.50s ease-in-out infinite 0.05s; }
+
+    .is-listening .wave-bar:nth-child(1) { animation: soundBar 0.4s ease-in-out infinite 0.1s; }
+    .is-listening .wave-bar:nth-child(2) { animation: soundBar 0.35s ease-in-out infinite 0.25s; }
+    .is-listening .wave-bar:nth-child(3) { animation: soundBar 0.5s ease-in-out infinite 0.0s; }
+    .is-listening .wave-bar:nth-child(4) { animation: soundBar 0.35s ease-in-out infinite 0.2s; }
+    .is-listening .wave-bar:nth-child(5) { animation: soundBar 0.45s ease-in-out infinite 0.15s; }
+
+    /* Typing dots */
+    .typing-dot {
+      animation: typingFade 1.4s infinite ease-in-out both;
+    }
+    .typing-dot:nth-child(1) { animation-delay: -0.32s; }
+    .typing-dot:nth-child(2) { animation-delay: -0.16s; }
+    @keyframes typingFade {
+      0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; }
+      40% { transform: scale(1); opacity: 1; }
+    }
+
+    /* Hide scrollbar for horizontal quick chips */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+<style>*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:Inter, sans-serif;font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.pointer-events-none{pointer-events:none}.fixed{position:fixed}.absolute{position:absolute}.relative{position:relative}.-inset-2{inset:-0.5rem}.inset-0{inset:0px}.inset-y-0{top:0px;bottom:0px}.-bottom-1{bottom:-0.25rem}.-bottom-10{bottom:-2.5rem}.-left-10{left:-2.5rem}.-right-1{right:-0.25rem}.-right-12{right:-3rem}.-top-12{top:-3rem}.left-0{left:0px}.right-4{right:1rem}.top-4{top:1rem}.z-20{z-index:20}.z-30{z-index:30}.z-50{z-index:50}.mx-3{margin-left:0.75rem;margin-right:0.75rem}.mx-auto{margin-left:auto;margin-right:auto}.my-1{margin-top:0.25rem;margin-bottom:0.25rem}.mb-1{margin-bottom:0.25rem}.mb-2{margin-bottom:0.5rem}.mt-0\.5{margin-top:0.125rem}.mt-1{margin-top:0.25rem}.mt-2{margin-top:0.5rem}.mt-2\.5{margin-top:0.625rem}.mt-3{margin-top:0.75rem}.block{display:block}.flex{display:flex}.inline-flex{display:inline-flex}.grid{display:grid}.hidden{display:none}.h-10{height:2.5rem}.h-11{height:2.75rem}.h-2{height:0.5rem}.h-20{height:5rem}.h-3\.5{height:0.875rem}.h-32{height:8rem}.h-36{height:9rem}.h-7{height:1.75rem}.h-8{height:2rem}.h-9{height:2.25rem}.h-full{height:100%}.h-screen{height:100vh}.max-h-32{max-height:8rem}.w-10{width:2.5rem}.w-11{width:2.75rem}.w-2{width:0.5rem}.w-20{width:5rem}.w-3\.5{width:0.875rem}.w-32{width:8rem}.w-36{width:9rem}.w-7{width:1.75rem}.w-8{width:2rem}.w-80{width:20rem}.w-9{width:2.25rem}.w-full{width:100%}.min-w-0{min-width:0px}.max-w-7xl{max-width:80rem}.max-w-md{max-width:28rem}.max-w-\[88\%\]{max-width:88%}.flex-1{flex:1 1 0%}.shrink-0{flex-shrink:0}.-translate-x-full{--tw-translate-x:-100%;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.transform{transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}@keyframes ping{75%, 100%{transform:scale(2);opacity:0}}.animate-ping{animation:ping 1s cubic-bezier(0, 0, 0.2, 1) infinite}@keyframes pulse{50%{opacity:.5}}.animate-pulse{animation:pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite}.cursor-pointer{cursor:pointer}.resize-none{resize:none}.grid-cols-1{grid-template-columns:repeat(1, minmax(0, 1fr))}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-start{align-items:flex-start}.items-end{align-items:flex-end}.items-center{align-items:center}.justify-end{justify-content:flex-end}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-1{gap:0.25rem}.gap-1\.5{gap:0.375rem}.gap-2{gap:0.5rem}.gap-2\.5{gap:0.625rem}.gap-3{gap:0.75rem}.space-y-2\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.625rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.625rem * var(--tw-space-y-reverse))}.space-y-4 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1rem * var(--tw-space-y-reverse))}.space-y-1 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.25rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.25rem * var(--tw-space-y-reverse))}.overflow-hidden{overflow:hidden}.overflow-x-auto{overflow-x:auto}.overflow-y-auto{overflow-y:auto}.scroll-smooth{scroll-behavior:smooth}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rounded-2xl{border-radius:1rem}.rounded-3xl{border-radius:1.5rem}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:0.5rem}.rounded-xl{border-radius:0.75rem}.rounded{border-radius:0.25rem}.border{border-width:1px}.border-2{border-width:2px}.border-4{border-width:4px}.border-b{border-bottom-width:1px}.border-b-4{border-bottom-width:4px}.border-r{border-right-width:1px}.border-t{border-top-width:1px}.border-aarish-gold{--tw-border-opacity:1;border-color:rgb(229 169 26 / var(--tw-border-opacity, 1))}.border-aarish-gold\/60{border-color:rgb(229 169 26 / 0.6)}.border-aarish-indigo\/15{border-color:rgb(46 26 122 / 0.15)}.border-aarish-sky{--tw-border-opacity:1;border-color:rgb(77 166 255 / var(--tw-border-opacity, 1))}.border-aarish-sky\/30{border-color:rgb(77 166 255 / 0.3)}.border-amber-200{--tw-border-opacity:1;border-color:rgb(253 230 138 / var(--tw-border-opacity, 1))}.border-slate-200{--tw-border-opacity:1;border-color:rgb(226 232 240 / var(--tw-border-opacity, 1))}.border-slate-300{--tw-border-opacity:1;border-color:rgb(203 213 225 / var(--tw-border-opacity, 1))}.border-white{--tw-border-opacity:1;border-color:rgb(255 255 255 / var(--tw-border-opacity, 1))}.border-white\/15{border-color:rgb(255 255 255 / 0.15)}.border-white\/20{border-color:rgb(255 255 255 / 0.2)}.border-slate-100{--tw-border-opacity:1;border-color:rgb(241 245 249 / var(--tw-border-opacity, 1))}.bg-aarish-gold{--tw-bg-opacity:1;background-color:rgb(229 169 26 / var(--tw-bg-opacity, 1))}.bg-aarish-gold\/20{background-color:rgb(229 169 26 / 0.2)}.bg-aarish-indigo{--tw-bg-opacity:1;background-color:rgb(46 26 122 / var(--tw-bg-opacity, 1))}.bg-aarish-indigo\/5{background-color:rgb(46 26 122 / 0.05)}.bg-aarish-indigoLight{--tw-bg-opacity:1;background-color:rgb(67 41 168 / var(--tw-bg-opacity, 1))}.bg-aarish-sky{--tw-bg-opacity:1;background-color:rgb(77 166 255 / var(--tw-bg-opacity, 1))}.bg-aarish-sky\/20{background-color:rgb(77 166 255 / 0.2)}.bg-aarish-skyLight\/70{background-color:rgb(235 245 255 / 0.7)}.bg-amber-50{--tw-bg-opacity:1;background-color:rgb(255 251 235 / var(--tw-bg-opacity, 1))}.bg-emerald-400{--tw-bg-opacity:1;background-color:rgb(52 211 153 / var(--tw-bg-opacity, 1))}.bg-rose-400{--tw-bg-opacity:1;background-color:rgb(251 113 133 / var(--tw-bg-opacity, 1))}.bg-rose-500{--tw-bg-opacity:1;background-color:rgb(244 63 94 / var(--tw-bg-opacity, 1))}.bg-slate-100{--tw-bg-opacity:1;background-color:rgb(241 245 249 / var(--tw-bg-opacity, 1))}.bg-slate-50{--tw-bg-opacity:1;background-color:rgb(248 250 252 / var(--tw-bg-opacity, 1))}.bg-slate-900\/50{background-color:rgb(15 23 42 / 0.5)}.bg-slate-900\/60{background-color:rgb(15 23 42 / 0.6)}.bg-white{--tw-bg-opacity:1;background-color:rgb(255 255 255 / var(--tw-bg-opacity, 1))}.bg-white\/10{background-color:rgb(255 255 255 / 0.1)}.bg-white\/15{background-color:rgb(255 255 255 / 0.15)}.bg-aarish-skyLight{--tw-bg-opacity:1;background-color:rgb(235 245 255 / var(--tw-bg-opacity, 1))}.bg-amber-100{--tw-bg-opacity:1;background-color:rgb(254 243 199 / var(--tw-bg-opacity, 1))}.bg-emerald-100{--tw-bg-opacity:1;background-color:rgb(209 250 229 / var(--tw-bg-opacity, 1))}.bg-indigo-100{--tw-bg-opacity:1;background-color:rgb(224 231 255 / var(--tw-bg-opacity, 1))}.bg-purple-100{--tw-bg-opacity:1;background-color:rgb(243 232 255 / var(--tw-bg-opacity, 1))}.bg-sky-100{--tw-bg-opacity:1;background-color:rgb(224 242 254 / var(--tw-bg-opacity, 1))}.bg-gradient-to-b{background-image:linear-gradient(to bottom, var(--tw-gradient-stops))}.from-aarish-indigo{--tw-gradient-from:#2E1A7A var(--tw-gradient-from-position);--tw-gradient-to:rgb(46 26 122 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.via-aarish-indigo{--tw-gradient-to:rgb(46 26 122 / 0)  var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), #2E1A7A var(--tw-gradient-via-position), var(--tw-gradient-to)}.to-aarish-indigoDark{--tw-gradient-to:#1F1056 var(--tw-gradient-to-position)}.object-contain{object-fit:contain}.p-1{padding:0.25rem}.p-1\.5{padding:0.375rem}.p-3{padding:0.75rem}.p-3\.5{padding:0.875rem}.p-4{padding:1rem}.p-5{padding:1.25rem}.px-2{padding-left:0.5rem;padding-right:0.5rem}.px-2\.5{padding-left:0.625rem;padding-right:0.625rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-3\.5{padding-left:0.875rem;padding-right:0.875rem}.px-4{padding-left:1rem;padding-right:1rem}.px-5{padding-left:1.25rem;padding-right:1.25rem}.py-0\.5{padding-top:0.125rem;padding-bottom:0.125rem}.py-1{padding-top:0.25rem;padding-bottom:0.25rem}.py-1\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.py-2\.5{padding-top:0.625rem;padding-bottom:0.625rem}.py-3{padding-top:0.75rem;padding-bottom:0.75rem}.py-5{padding-top:1.25rem;padding-bottom:1.25rem}.px-1\.5{padding-left:0.375rem;padding-right:0.375rem}.pb-2\.5{padding-bottom:0.625rem}.pt-2{padding-top:0.5rem}.text-center{text-align:center}.font-display{font-family:Plus Jakarta Sans, sans-serif}.font-sans{font-family:Inter, sans-serif}.text-\[10px\]{font-size:10px}.text-\[11px\]{font-size:11px}.text-base{font-size:1rem;line-height:1.5rem}.text-lg{font-size:1.125rem;line-height:1.75rem}.text-sm{font-size:0.875rem;line-height:1.25rem}.text-xs{font-size:0.75rem;line-height:1rem}.font-bold{font-weight:700}.font-extrabold{font-weight:800}.font-medium{font-weight:500}.font-semibold{font-weight:600}.uppercase{text-transform:uppercase}.italic{font-style:italic}.leading-relaxed{line-height:1.625}.leading-snug{line-height:1.375}.tracking-tight{letter-spacing:-0.025em}.tracking-wide{letter-spacing:0.025em}.tracking-wider{letter-spacing:0.05em}.text-aarish-gold{--tw-text-opacity:1;color:rgb(229 169 26 / var(--tw-text-opacity, 1))}.text-aarish-indigo{--tw-text-opacity:1;color:rgb(46 26 122 / var(--tw-text-opacity, 1))}.text-aarish-indigoDark{--tw-text-opacity:1;color:rgb(31 16 86 / var(--tw-text-opacity, 1))}.text-aarish-sky{--tw-text-opacity:1;color:rgb(77 166 255 / var(--tw-text-opacity, 1))}.text-amber-900{--tw-text-opacity:1;color:rgb(120 53 15 / var(--tw-text-opacity, 1))}.text-slate-500{--tw-text-opacity:1;color:rgb(100 116 139 / var(--tw-text-opacity, 1))}.text-slate-600{--tw-text-opacity:1;color:rgb(71 85 105 / var(--tw-text-opacity, 1))}.text-slate-700{--tw-text-opacity:1;color:rgb(51 65 85 / var(--tw-text-opacity, 1))}.text-slate-800{--tw-text-opacity:1;color:rgb(30 41 59 / var(--tw-text-opacity, 1))}.text-white{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.text-amber-800{--tw-text-opacity:1;color:rgb(146 64 14 / var(--tw-text-opacity, 1))}.text-emerald-700{--tw-text-opacity:1;color:rgb(4 120 87 / var(--tw-text-opacity, 1))}.text-purple-700{--tw-text-opacity:1;color:rgb(126 34 206 / var(--tw-text-opacity, 1))}.text-sky-700{--tw-text-opacity:1;color:rgb(3 105 161 / var(--tw-text-opacity, 1))}.text-slate-400{--tw-text-opacity:1;color:rgb(148 163 184 / var(--tw-text-opacity, 1))}.antialiased{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}.placeholder-slate-400::placeholder{--tw-placeholder-opacity:1;color:rgb(148 163 184 / var(--tw-placeholder-opacity, 1))}.opacity-75{opacity:0.75}.shadow{--tw-shadow:0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 1px 3px 0 var(--tw-shadow-color), 0 1px 2px -1px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-2xl{--tw-shadow:0 25px 50px -12px rgb(0 0 0 / 0.25);--tw-shadow-colored:0 25px 50px -12px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-\[0_-4px_15px_rgba\(0\2c 0\2c 0\2c 0\.03\)\]{--tw-shadow:0 -4px 15px rgba(0,0,0,0.03);--tw-shadow-colored:0 -4px 15px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-lg{--tw-shadow:0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 10px 15px -3px var(--tw-shadow-color), 0 4px 6px -4px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-md{--tw-shadow:0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 4px 6px -1px var(--tw-shadow-color), 0 2px 4px -2px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-xl{--tw-shadow:0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 20px 25px -5px var(--tw-shadow-color), 0 8px 10px -6px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-sm{--tw-shadow:0 1px 2px 0 rgb(0 0 0 / 0.05);--tw-shadow-colored:0 1px 2px 0 var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.blur-2xl{--tw-blur:blur(40px);filter:var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow)}.transition{transition-property:color, background-color, border-color, fill, stroke, opacity, box-shadow, transform, filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-transform{transition-property:transform;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.duration-300{transition-duration:300ms}.ease-in-out{transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1)}.hover\:border-aarish-indigo\/40:hover{border-color:rgb(46 26 122 / 0.4)}.hover\:bg-aarish-goldLight:hover{--tw-bg-opacity:1;background-color:rgb(246 198 72 / var(--tw-bg-opacity, 1))}.hover\:bg-aarish-indigo:hover{--tw-bg-opacity:1;background-color:rgb(46 26 122 / var(--tw-bg-opacity, 1))}.hover\:bg-aarish-indigoLight:hover{--tw-bg-opacity:1;background-color:rgb(67 41 168 / var(--tw-bg-opacity, 1))}.hover\:bg-rose-50:hover{--tw-bg-opacity:1;background-color:rgb(255 241 242 / var(--tw-bg-opacity, 1))}.hover\:bg-rose-600:hover{--tw-bg-opacity:1;background-color:rgb(225 29 72 / var(--tw-bg-opacity, 1))}.hover\:bg-slate-100:hover{--tw-bg-opacity:1;background-color:rgb(241 245 249 / var(--tw-bg-opacity, 1))}.hover\:bg-white\/15:hover{background-color:rgb(255 255 255 / 0.15)}.hover\:bg-white\/20:hover{background-color:rgb(255 255 255 / 0.2)}.hover\:bg-white\/25:hover{background-color:rgb(255 255 255 / 0.25)}.hover\:bg-aarish-indigo\/\[0\.03\]:hover{background-color:rgb(46 26 122 / 0.03)}.hover\:text-aarish-indigoLight:hover{--tw-text-opacity:1;color:rgb(67 41 168 / var(--tw-text-opacity, 1))}.hover\:text-rose-600:hover{--tw-text-opacity:1;color:rgb(225 29 72 / var(--tw-text-opacity, 1))}.hover\:text-white:hover{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.hover\:text-aarish-gold:hover{--tw-text-opacity:1;color:rgb(229 169 26 / var(--tw-text-opacity, 1))}.hover\:text-aarish-indigo:hover{--tw-text-opacity:1;color:rgb(46 26 122 / var(--tw-text-opacity, 1))}.focus\:border-aarish-indigo:focus{--tw-border-opacity:1;border-color:rgb(46 26 122 / var(--tw-border-opacity, 1))}.focus\:bg-white:focus{--tw-bg-opacity:1;background-color:rgb(255 255 255 / var(--tw-bg-opacity, 1))}.focus\:outline-none:focus{outline:2px solid transparent;outline-offset:2px}.active\:scale-95:active{--tw-scale-x:.95;--tw-scale-y:.95;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.group:hover .group-hover\:text-aarish-indigo{--tw-text-opacity:1;color:rgb(46 26 122 / var(--tw-text-opacity, 1))}@media (min-width: 640px){.sm\:mx-6{margin-left:1.5rem;margin-right:1.5rem}.sm\:inline{display:inline}.sm\:inline-flex{display:inline-flex}.sm\:h-12{height:3rem}.sm\:w-12{width:3rem}.sm\:w-96{width:24rem}.sm\:max-w-\[78\%\]{max-width:78%}.sm\:grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.sm\:gap-2\.5{gap:0.625rem}.sm\:gap-3{gap:0.75rem}.sm\:px-3{padding-left:0.75rem;padding-right:0.75rem}.sm\:px-3\.5{padding-left:0.875rem;padding-right:0.875rem}.sm\:px-4{padding-left:1rem;padding-right:1rem}.sm\:px-6{padding-left:1.5rem;padding-right:1.5rem}.sm\:text-sm{font-size:0.875rem;line-height:1.25rem}.sm\:text-xl{font-size:1.25rem;line-height:1.75rem}.sm\:text-xs{font-size:0.75rem;line-height:1rem}}@media (min-width: 768px){.md\:inline{display:inline}}@media (min-width: 1024px){.lg\:static{position:static}.lg\:hidden{display:none}.lg\:translate-x-0{--tw-translate-x:0px;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.lg\:shadow-none{--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}}@media (min-width: 1280px){.xl\:inline{display:inline}.xl\:w-96{width:24rem}}</style></head>
+<body class="bg-slate-100 text-slate-800 font-sans antialiased h-screen overflow-hidden flex flex-col">
+
+  <!-- Toast Notification Banner (Replaces alert()) -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Top Branded Header -->
+  <header class="bg-aarish-indigo text-white shadow-lg border-b-4 border-aarish-gold z-20 shrink-0">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2">
+      <!-- Brand Identity -->
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="relative shrink-0 bg-white p-1 rounded-2xl shadow-md border-2 border-aarish-gold">
+          <img src="https://placehold.co/100x100/2E1A7A/E5A91A?text=AE" alt="Aarish Education Logo" class="w-10 h-10 sm:w-12 sm:h-12 object-contain rounded-xl" onerror="this.onerror=null; this.src='https://placehold.co/100x100/2E1A7A/E5A91A?text=AE';">
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="font-display font-extrabold text-base sm:text-xl tracking-tight text-white truncate">
+              AARISH EDUCATION
+            </h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-aarish-gold text-aarish-indigoDark">
+              ESTD - 2012
+            </span>
+          </div>
+          <p class="text-[11px] sm:text-xs text-aarish-sky flex items-center gap-1.5 truncate">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+            <span class="truncate">AI Talking Student Mentor • Birati, Kolkata</span>
+          </p>
+        </div>
+      </div>
+
+      <!-- Header Controls -->
+      <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+        <!-- Voice Auto-Speak Toggle -->
+        <button id="btn-voice-toggle" onclick="toggleAutoSpeak()" title="Toggle Auto Voice Replies" class="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-aarish-indigoLight hover:bg-white/15 border border-white/15 transition cursor-pointer">
+          <i id="voice-toggle-icon" class="fa-solid fa-volume-high text-aarish-gold"></i>
+          <span id="voice-toggle-label" class="hidden md:inline">Voice: ON</span>
+        </button>
+
+        <!-- Stop Speaking Button (Visible while speaking) -->
+        <button id="btn-stop-speaking" onclick="stopSpeaking()" class="hidden items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-rose-500 hover:bg-rose-600 text-white shadow transition cursor-pointer" title="Stop Speaking">
+          <i class="fa-solid fa-stop"></i>
+          <span class="hidden sm:inline">Stop</span>
+        </button>
+
+        <!-- Book Free Demo CTA -->
+        <button onclick="openDemoModal()" class="flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-aarish-gold hover:bg-aarish-goldLight text-aarish-indigoDark shadow-md transition transform active:scale-95 cursor-pointer">
+          <i class="fa-solid fa-calendar-check"></i>
+          <span>Free Demo</span>
+        </button>
+
+        <!-- Download Software HTML Button -->
+        <button onclick="downloadChatbotSoftware()" title="Download Chatbot File" class="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/15 transition cursor-pointer">
+          <i class="fa-solid fa-download text-aarish-gold"></i>
+          <span class="hidden xl:inline">Save App</span>
+        </button>
+
+        <!-- Mobile Course Explorer Toggle -->
+        <button onclick="toggleMobileDrawer()" class="lg:hidden flex items-center justify-center w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white transition cursor-pointer" title="Courses &amp; Campus Info">
+          <i class="fa-solid fa-graduation-cap text-aarish-gold"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace Layout -->
+  <div class="flex-1 max-w-7xl w-full mx-auto flex overflow-hidden relative">
+
+    <!-- Left / Sidebar: Animated Talking Avatar & Course Explorer -->
+    <aside id="course-sidebar" class="fixed inset-y-0 left-0 z-30 w-80 sm:w-96 lg:static lg:w-88 xl:w-96 bg-white border-r border-slate-200 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out shadow-2xl lg:shadow-none">
+      <!-- Mobile Drawer Close Header -->
+      <div class="lg:hidden flex items-center justify-between p-4 bg-aarish-indigo text-white">
+        <span class="font-display font-bold text-sm flex items-center gap-2">
+          <i class="fa-solid fa-graduation-cap text-aarish-gold"></i>
+          Aarish Education Guide
+        </span>
+        <button onclick="toggleMobileDrawer()" class="p-1.5 rounded-lg bg-white/10 hover:bg-white/20">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- Animated Talking AI Avatar Stage -->
+      <div class="p-5 bg-gradient-to-b from-aarish-indigo via-aarish-indigo to-aarish-indigoDark text-white text-center relative overflow-hidden shrink-0">
+        <!-- Decorative subtle glow -->
+        <div class="absolute -top-12 -right-12 w-36 h-36 bg-aarish-sky/20 rounded-full blur-2xl pointer-events-none"></div>
+        <div class="absolute -bottom-10 -left-10 w-32 h-32 bg-aarish-gold/20 rounded-full blur-2xl pointer-events-none"></div>
+
+        <!-- Avatar Badge with Pulse Rings -->
+        <div class="relative inline-flex items-center justify-center my-1">
+          <div id="avatar-ring-1" class="hidden absolute inset-0 rounded-full border-2 border-aarish-gold speaking-ring"></div>
+          <div id="avatar-ring-2" class="hidden absolute -inset-2 rounded-full border-2 border-aarish-sky speaking-ring" style="animation-delay: 0.4s;"></div>
+
+          <div id="avatar-core" class="relative w-20 h-20 rounded-full bg-white p-1.5 shadow-xl border-4 border-aarish-gold flex items-center justify-center transition-transform">
+            <img src="https://placehold.co/120x120/2E1A7A/E5A91A?text=AI" alt="Aarish AI Avatar" class="w-full h-full object-contain rounded-full" onerror="this.onerror=null; this.src='https://placehold.co/120x120/2E1A7A/E5A91A?text=AI';">
+            <!-- Status badge -->
+            <span id="avatar-badge-icon" class="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-aarish-sky text-aarish-indigoDark border-2 border-white flex items-center justify-center text-xs shadow">
+              <i class="fa-solid fa-robot"></i>
+            </span>
+          </div>
+        </div>
+
+        <h2 class="font-display font-bold text-base mt-2 text-white">Aarish AI Study Buddy</h2>
+        <p id="avatar-status-text" class="text-xs text-aarish-sky mt-0.5 font-medium">
+          Ready to talk &amp; help with your studies!
+        </p>
+
+        <!-- Dynamic Audio Visualizer Bars -->
+        <div id="visualizer-bars" class="flex items-center justify-center gap-1.5 h-7 mt-2.5">
+          <span class="wave-bar bg-aarish-gold"></span>
+          <span class="wave-bar bg-aarish-sky"></span>
+          <span class="wave-bar bg-white"></span>
+          <span class="wave-bar bg-aarish-sky"></span>
+          <span class="wave-bar bg-aarish-gold"></span>
+        </div>
+
+        <!-- Quick Voice Action Pill inside Avatar Card -->
+        <div class="mt-3 flex items-center justify-center gap-2">
+          <button onclick="toggleSpeechRecognition()" class="px-3.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-xs font-semibold text-white flex items-center gap-1.5 transition cursor-pointer">
+            <i class="fa-solid fa-microphone text-aarish-gold"></i>
+            <span>Tap to Speak</span>
+          </button>
+          <button onclick="replayLastMessage()" class="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-medium text-aarish-sky flex items-center gap-1 transition cursor-pointer" title="Replay last AI reply">
+            <i class="fa-solid fa-rotate-right"></i>
+            <span>Replay</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Scrollable Course Explorer & Campus Info -->
+      <div class="flex-1 overflow-y-auto p-4 space-y-4">
+        <!-- Institute Campus Card -->
+        <div class="bg-aarish-skyLight/70 border border-aarish-sky/30 rounded-2xl p-3.5">
+          <div class="flex items-start gap-2.5">
+            <div class="w-8 h-8 rounded-xl bg-aarish-indigo text-aarish-gold flex items-center justify-center shrink-0 mt-0.5">
+              <i class="fa-solid fa-location-dot"></i>
+            </div>
+            <div>
+              <h3 class="text-xs font-bold uppercase tracking-wider text-aarish-indigo">Campus Location</h3>
+              <p class="text-xs text-slate-700 mt-1 leading-relaxed">
+                <strong>154/1 Kamal Park</strong>, Opposite Birati Ticket Counter, Station Road, Birati, Kolkata - 700051
+              </p>
+              <button onclick="askQuickQuestion('How do I reach Aarish Education near Birati Station and what are your class timings?')" class="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-aarish-indigo hover:text-aarish-indigoLight cursor-pointer">
+                <span>Ask about timings &amp; directions</span>
+                <i class="fa-solid fa-arrow-right text-[10px]"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Courses List Header -->
+        <div class="flex items-center justify-between">
+          <h3 class="font-display font-bold text-sm text-aarish-indigo flex items-center gap-2">
+            <i class="fa-solid fa-book-open-reader text-aarish-gold"></i>
+            <span>Explore Courses</span>
+          </h3>
+          <span class="text-[11px] font-medium text-slate-500">Tap to ask AI</span>
+        </div>
+
+        <!-- Course Cards Container -->
+        <div id="course-cards-list" class="space-y-2.5">
+        <div class="group bg-white hover:bg-aarish-indigo/[0.03] border border-slate-200 hover:border-aarish-indigo/40 rounded-2xl p-3.5 transition shadow-xs">
+          <div class="flex items-start gap-3">
+            <div class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0 mt-0.5">
+              <i class="fa-solid fa-file-excel text-sm"></i>
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                  Job &amp; Office Ready
+                </span>
+              </div>
+              <h4 class="font-display font-bold text-xs sm:text-sm text-slate-800 mt-1 group-hover:text-aarish-indigo transition">
+                Basic Computer &amp; MS Office
+              </h4>
+              <p class="text-xs text-slate-500 mt-0.5 leading-snug">
+                Computer Fundamentals, MS Word, PowerPoint &amp; Advanced Excel.
+              </p>
+              <button onclick="askQuickQuestion('Tell me in detail about your Basic Computer Skills and MS Office (Word, PowerPoint, Advanced Excel) course.'); closeMobileDrawerIfOpen();" class="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-aarish-indigo hover:text-aarish-gold transition cursor-pointer">
+                <i class="fa-solid fa-comment-dots"></i>
+                <span>Ask Bot About This Course</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      
+        <div class="group bg-white hover:bg-aarish-indigo/[0.03] border border-slate-200 hover:border-aarish-indigo/40 rounded-2xl p-3.5 transition shadow-xs">
+          <div class="flex items-start gap-3">
+            <div class="w-9 h-9 rounded-xl bg-indigo-100 text-aarish-indigo flex items-center justify-center shrink-0 mt-0.5">
+              <i class="fa-solid fa-code text-sm"></i>
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                  Coding Mastery
+                </span>
+              </div>
+              <h4 class="font-display font-bold text-xs sm:text-sm text-slate-800 mt-1 group-hover:text-aarish-indigo transition">
+                Programming (C, C++, Java, Python)
+              </h4>
+              <p class="text-xs text-slate-500 mt-0.5 leading-snug">
+                Step-by-step logic building, OOPs, and real coding projects.
+              </p>
+              <button onclick="askQuickQuestion('What programming languages do you teach (C, C++, Java, Python) and how are practical classes conducted?'); closeMobileDrawerIfOpen();" class="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-aarish-indigo hover:text-aarish-gold transition cursor-pointer">
+                <i class="fa-solid fa-comment-dots"></i>
+                <span>Ask Bot About This Course</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      
+        <div class="group bg-white hover:bg-aarish-indigo/[0.03] border border-slate-200 hover:border-aarish-indigo/40 rounded-2xl p-3.5 transition shadow-xs">
+          <div class="flex items-start gap-3">
+            <div class="w-9 h-9 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0 mt-0.5">
+              <i class="fa-solid fa-robot text-sm"></i>
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                  Future Tech
+                </span>
+              </div>
+              <h4 class="font-display font-bold text-xs sm:text-sm text-slate-800 mt-1 group-hover:text-aarish-indigo transition">
+                AI &amp; Robotics
+              </h4>
+              <p class="text-xs text-slate-500 mt-0.5 leading-snug">
+                Artificial Intelligence fundamentals, smart automation &amp; robotics.
+              </p>
+              <button onclick="askQuickQuestion('Tell me about the Artificial Intelligence (AI) and Robotics course at Aarish Education!'); closeMobileDrawerIfOpen();" class="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-aarish-indigo hover:text-aarish-gold transition cursor-pointer">
+                <i class="fa-solid fa-comment-dots"></i>
+                <span>Ask Bot About This Course</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      
+        <div class="group bg-white hover:bg-aarish-indigo/[0.03] border border-slate-200 hover:border-aarish-indigo/40 rounded-2xl p-3.5 transition shadow-xs">
+          <div class="flex items-start gap-3">
+            <div class="w-9 h-9 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center shrink-0 mt-0.5">
+              <i class="fa-solid fa-calculator text-sm"></i>
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                  College Special
+                </span>
+              </div>
+              <h4 class="font-display font-bold text-xs sm:text-sm text-slate-800 mt-1 group-hover:text-aarish-indigo transition">
+                BCom Computer &amp; 3rd Sem
+              </h4>
+              <p class="text-xs text-slate-500 mt-0.5 leading-snug">
+                BCom Computer Accounting, IT syllabus &amp; practical exam prep.
+              </p>
+              <button onclick="askQuickQuestion('How does Aarish Education help BCom students with Computer Accounting and the 3rd Semester IT syllabus?'); closeMobileDrawerIfOpen();" class="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-aarish-indigo hover:text-aarish-gold transition cursor-pointer">
+                <i class="fa-solid fa-comment-dots"></i>
+                <span>Ask Bot About This Course</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      
+        <div class="group bg-white hover:bg-aarish-indigo/[0.03] border border-slate-200 hover:border-aarish-indigo/40 rounded-2xl p-3.5 transition shadow-xs">
+          <div class="flex items-start gap-3">
+            <div class="w-9 h-9 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0 mt-0.5">
+              <i class="fa-solid fa-school text-sm"></i>
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                  Class 5 to 12
+                </span>
+              </div>
+              <h4 class="font-display font-bold text-xs sm:text-sm text-slate-800 mt-1 group-hover:text-aarish-indigo transition">
+                School Computer (WBBSE/ICSE/CBSE)
+              </h4>
+              <p class="text-xs text-slate-500 mt-0.5 leading-snug">
+                Complete school board syllabus, BlueJ Java, Python &amp; board exam prep.
+              </p>
+              <button onclick="askQuickQuestion('Tell me about your school computer classes for West Bengal Board, ICSE, and CBSE students.'); closeMobileDrawerIfOpen();" class="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-aarish-indigo hover:text-aarish-gold transition cursor-pointer">
+                <i class="fa-solid fa-comment-dots"></i>
+                <span>Ask Bot About This Course</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      </div>
+    </aside>
+
+    <!-- Backdrop for Mobile Drawer -->
+    <div id="drawer-backdrop" onclick="toggleMobileDrawer()" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-20 hidden lg:hidden"></div>
+
+    <!-- Right / Main Conversational Chat Area -->
+    <main class="flex-1 flex flex-col bg-slate-50 min-w-0 relative">
+
+      <!-- Top Sub-bar: Quick Controls & Voice Selector -->
+      <div class="bg-white border-b border-slate-200 px-3 sm:px-6 py-2 flex items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2 text-xs text-slate-600 truncate">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-aarish-indigo/5 text-aarish-indigo font-semibold">
+            <i class="fa-solid fa-sparkles text-aarish-gold"></i>
+            <span>Ask in English, Hinglish, or Bengali</span>
+          </span>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <!-- Speech Rate Selector -->
+          <select id="speech-rate" title="Voice Speed" class="text-xs bg-slate-100 border border-slate-200 rounded-lg px-2 py-1 text-slate-700 font-medium focus:outline-none focus:border-aarish-indigo cursor-pointer">
+            <option value="0.9">0.9x Calm</option>
+            <option value="1.0" selected="">1.0x Normal</option>
+            <option value="1.15">1.15x Fast</option>
+          </select>
+
+          <!-- Clear Chat -->
+          <button onclick="clearChatHistory()" title="Clear Conversation" class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 transition flex items-center gap-1 cursor-pointer">
+            <i class="fa-solid fa-trash-can"></i>
+            <span class="hidden sm:inline">Clear</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Messages Viewport -->
+      <div id="chat-messages" class="flex-1 overflow-y-auto px-3 sm:px-6 py-5 space-y-4 scroll-smooth">
+        <!-- Messages injected here -->
+      <div class="flex items-start gap-2.5 sm:gap-3">
+          <div class="w-9 h-9 rounded-full bg-white p-1 border-2 border-aarish-gold shadow shrink-0 mt-0.5">
+            <img src="https://placehold.co/80x80/2E1A7A/E5A91A?text=AE" alt="Aarish AI" class="w-full h-full object-contain rounded-full" onerror="this.onerror=null; this.src='https://placehold.co/80x80/2E1A7A/E5A91A?text=AE';">
+          </div>
+          <div class="max-w-[88%] sm:max-w-[78%] bg-white border border-slate-200 text-slate-800 rounded-2xl rounded-tl-xs px-4 py-3 shadow-sm">
+            <div class="flex items-center justify-between gap-3 mb-1">
+              <span class="text-xs font-display font-bold text-aarish-indigo flex items-center gap-1.5">
+                Aarish AI Mentor
+                <span class="px-1.5 py-0.2 rounded bg-aarish-skyLight text-aarish-indigo text-[10px] font-semibold">Official</span>
+              </span>
+              <span class="text-[10px] text-slate-400">04:43 AM</span>
+            </div>
+            <div id="msg-1797203600832-885" class="text-sm leading-relaxed text-slate-700 space-y-1">Namaste &amp; Welcome to <strong class="font-bold text-aarish-indigoDark">Aarish Education</strong> (ESTD 2012)! 🎓<br><br>I am your <strong class="font-bold text-aarish-indigoDark">AI Talking Study Mentor</strong>. Whether you want to know about our computer courses at <strong class="font-bold text-aarish-indigoDark">Birati (Opposite Birati Ticket Counter)</strong>, BCom 3rd Semester syllabus, school coding (ICSE/CBSE/WBBSE), or need help understanding Python, Java, or Excel—just type or tap the <strong class="font-bold text-aarish-indigoDark">Gold Mic button</strong> to talk with me!</div>
+            <div class="flex items-center gap-3 mt-2.5 pt-2 border-t border-slate-100 text-xs text-slate-500">
+              <button onclick="speakSpecificMessage('msg-1797203600832-885')" class="hover:text-aarish-indigo font-medium flex items-center gap-1 transition cursor-pointer" title="Listen to this reply">
+                <i class="fa-solid fa-volume-high text-aarish-gold"></i>
+                <span>Listen</span>
+              </button>
+              <button onclick="copyMessageText('msg-1797203600832-885')" class="hover:text-aarish-indigo font-medium flex items-center gap-1 transition cursor-pointer" title="Copy reply">
+                <i class="fa-regular fa-copy"></i>
+                <span>Copy</span>
+              </button>
+            </div>
+          </div>
+        </div></div>
+
+      <!-- Live Speech Recognition Transcript Banner (Shown while listening) -->
+      <div id="listening-banner" class="hidden mx-3 sm:mx-6 mb-2 p-3 rounded-2xl bg-aarish-indigo text-white shadow-lg border border-aarish-gold/60 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <span class="relative flex h-3.5 w-3.5 shrink-0">
+            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+            <span class="relative inline-flex rounded-full h-3.5 w-3.5 bg-rose-500"></span>
+          </span>
+          <div class="min-w-0">
+            <p class="text-[11px] uppercase tracking-wider text-aarish-gold font-bold">Listening to Student...</p>
+            <p id="interim-transcript" class="text-sm text-white truncate italic">Speak your question clearly...</p>
+          </div>
+        </div>
+        <button onclick="stopSpeechRecognition()" class="px-3 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-xs font-bold shrink-0 cursor-pointer">
+          Done
+        </button>
+      </div>
+
+      <!-- Bottom Input & Quick-Ask Dock -->
+      <div class="bg-white border-t border-slate-200 px-3 sm:px-6 py-3 shrink-0 shadow-[0_-4px_15px_rgba(0,0,0,0.03)]">
+        <!-- Quick Starter Chips -->
+        <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-2.5">
+          <button onclick="askQuickQuestion('What courses do you offer at Aarish Education?')" class="shrink-0 px-3 py-1.5 rounded-full bg-aarish-indigo/5 hover:bg-aarish-indigo hover:text-white text-aarish-indigo text-xs font-semibold border border-aarish-indigo/15 transition cursor-pointer">
+            🎓 Courses Offered
+          </button>
+          <button onclick="askQuickQuestion('Where is Aarish Education located?')" class="shrink-0 px-3 py-1.5 rounded-full bg-aarish-indigo/5 hover:bg-aarish-indigo hover:text-white text-aarish-indigo text-xs font-semibold border border-aarish-indigo/15 transition cursor-pointer">
+            📍 Location &amp; Address
+          </button>
+          <button onclick="askQuickQuestion('Tell me about BCom Computer Accounting &amp; 3rd Semester Syllabus')" class="shrink-0 px-3 py-1.5 rounded-full bg-aarish-indigo/5 hover:bg-aarish-indigo hover:text-white text-aarish-indigo text-xs font-semibold border border-aarish-indigo/15 transition cursor-pointer">
+            📊 BCom 3rd Sem Computer
+          </button>
+          <button onclick="askQuickQuestion('Explain Python vs Java for a beginner student')" class="shrink-0 px-3 py-1.5 rounded-full bg-aarish-indigo/5 hover:bg-aarish-indigo hover:text-white text-aarish-indigo text-xs font-semibold border border-aarish-indigo/15 transition cursor-pointer">
+            💻 Python vs Java
+          </button>
+          <button onclick="askQuickQuestion('Do you teach ICSE, CBSE, and West Bengal Board school computer syllabus?')" class="shrink-0 px-3 py-1.5 rounded-full bg-aarish-indigo/5 hover:bg-aarish-indigo hover:text-white text-aarish-indigo text-xs font-semibold border border-aarish-indigo/15 transition cursor-pointer">
+            🏫 ICSE / CBSE / WBBSE
+          </button>
+          <button onclick="askQuickQuestion('Tell me about Artificial Intelligence (AI) &amp; Robotics classes')" class="shrink-0 px-3 py-1.5 rounded-full bg-aarish-indigo/5 hover:bg-aarish-indigo hover:text-white text-aarish-indigo text-xs font-semibold border border-aarish-indigo/15 transition cursor-pointer">
+            🤖 AI &amp; Robotics
+          </button>
+        </div>
+
+        <!-- Text + Mic Input Form -->
+        <form id="chat-form" onsubmit="handleFormSubmit(event)" class="flex items-end gap-2">
+          <!-- Microphone Talk Button -->
+          <button type="button" id="btn-mic" onclick="toggleSpeechRecognition()" title="Speak to Aarish AI (Microphone)" class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-aarish-gold hover:bg-aarish-goldLight text-aarish-indigoDark flex items-center justify-center shadow-md transition transform active:scale-95 shrink-0 cursor-pointer">
+            <i id="mic-icon" class="fa-solid fa-microphone text-lg"></i>
+          </button>
+
+          <!-- Expanding Input Field -->
+          <div class="flex-1 relative">
+            <textarea id="user-input" rows="1" placeholder="Ask any question about courses, coding, BCom, or school syllabus..." class="w-full resize-none rounded-2xl border-2 border-slate-200 focus:border-aarish-indigo bg-slate-50 focus:bg-white px-4 py-3 text-sm text-slate-800 placeholder-slate-400 focus:outline-none transition max-h-32 leading-snug" onkeydown="handleInputKeydown(event)" oninput="autoResizeTextarea(this)"></textarea>
+          </div>
+
+          <!-- Send Button -->
+          <button type="submit" id="btn-send" title="Send Question" class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-aarish-indigo hover:bg-aarish-indigoLight text-white flex items-center justify-center shadow-md transition transform active:scale-95 shrink-0 cursor-pointer">
+            <i class="fa-solid fa-paper-plane text-base"></i>
+          </button>
+        </form>
+      </div>
+    </main>
+  </div>
+
+  <!-- Free Demo & Student Counseling Modal -->
+  <div id="demo-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+    <div class="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border-2 border-aarish-gold animate-fade-in">
+      <!-- Modal Header -->
+      <div class="bg-aarish-indigo text-white p-5 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-white p-1 flex items-center justify-center">
+            <img src="https://placehold.co/80x80/2E1A7A/E5A91A?text=AE" alt="Logo" class="w-full h-full object-contain" onerror="this.onerror=null; this.src='https://placehold.co/80x80/2E1A7A/E5A91A?text=AE';">
+          </div>
+          <div>
+            <h3 class="font-display font-bold text-base">Book Free Demo Class</h3>
+            <p class="text-xs text-aarish-sky">Aarish Education • Birati Campus</p>
+          </div>
+        </div>
+        <button onclick="closeDemoModal()" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- Modal Form -->
+      <form onsubmit="submitDemoBooking(event)" class="p-5 space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1">Student Full Name *</label>
+          <input type="text" id="demo-name" required="" placeholder="e.g., Rahul Sharma" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-aarish-indigo focus:outline-none text-sm">
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1">Class / College *</label>
+            <input type="text" id="demo-class" required="" placeholder="e.g., Class 10 / BCom 3rd Sem" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-aarish-indigo focus:outline-none text-sm">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1">Phone / WhatsApp *</label>
+            <input type="tel" id="demo-phone" required="" placeholder="e.g., 98300XXXXX" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-aarish-indigo focus:outline-none text-sm">
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1">Interested Course *</label>
+          <select id="demo-course" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-aarish-indigo focus:outline-none text-sm bg-white">
+            <option value="Basic Computer Skills &amp; MS Office">Basic Computer Skills &amp; MS Office (Word, PPT, Adv. Excel)</option>
+            <option value="Programming Languages (C, C++, Java, Python)">Programming Languages (C, C++, Java, Python)</option>
+            <option value="Artificial Intelligence (AI) &amp; Robotics">Artificial Intelligence (AI) &amp; Robotics</option>
+            <option value="BCom Computer Accounting &amp; 3rd Sem Syllabus">BCom Computer Accounting &amp; 3rd Sem Syllabus</option>
+            <option value="School Computer Curriculum (WBBSE / ICSE / CBSE)">School Computer Curriculum (WBBSE / ICSE / CBSE)</option>
+          </select>
+        </div>
+
+        <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900 flex items-start gap-2">
+          <i class="fa-solid fa-circle-info text-aarish-gold mt-0.5"></i>
+          <span>Visit us at <strong>154/1 Kamal Park, Opp. Birati Ticket Counter</strong> for a free hands-on lab session &amp; career counseling!</span>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button type="button" onclick="closeDemoModal()" class="px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer">
+            Cancel
+          </button>
+          <button type="submit" class="px-5 py-2.5 rounded-xl text-xs font-bold bg-aarish-indigo hover:bg-aarish-indigoLight text-white shadow-md flex items-center gap-2 cursor-pointer">
+            <i class="fa-solid fa-check-circle text-aarish-gold"></i>
+            <span>Confirm Free Demo</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. CONFIGURATION & INSTITUTE KNOWLEDGE BASE
+    // =========================================================================
+    const apiKey = ""; // Runtime environment automatically injects API key
+    const GEMINI_MODEL = "gemini-3-flash-preview";
+
+    const SYSTEM_INSTRUCTION = `
+You are "Aarish AI", the official warm, encouraging, and intelligent talking student mentor & chatbot for **Aarish Education** (ESTD - 2012).
+
+OFFICIAL INSTITUTE PROFILE:
+- Name: Aarish Education (Established 2012 — over a decade of excellence in computer & academic technology education)
+- Campus Address: 154/1 Kamal Park, Opposite Birati Ticket Counter, Station Road, Birati, Kolkata - 700051 (Very convenient walking distance right opposite Birati Railway Station ticket counter).
+- Courses Offered:
+  1. Basic Computer Skills & Digital Literacy (Fundamentals, Windows, Internet, Typing, File Management)
+  2. MS Office Mastery (MS Word, MS PowerPoint, and Advanced Excel with formulas, pivot tables & data analysis)
+  3. Programming Languages (C, C++, Core & Advanced Java, Python Programming with hands-on coding labs)
+  4. Artificial Intelligence (AI) & Robotics (Future-ready AI tools, prompt engineering, logic building, sensors & robotics fundamentals)
+  5. BCom Computer Accounting & 3rd Semester Syllabus (Tailored for Calcutta University / West Bengal State University BCom students: IT & Its Application in Business, Computerized Accounting, Tally/Excel practicals & exam preparation)
+  6. School Computer Curricula (Complete board-aligned coaching for West Bengal Board [WBBSE/WBCHSE], ICSE/ISC [Java, BlueJ], and CBSE [Python, AI, IT])
+
+YOUR PERSONALITY & COMMUNICATION RULES:
+- Tone: Friendly, motivating, patient, clear, and respectful—like a favorite computer teacher.
+- Answer ANY question a student asks! Whether it's about Aarish Education's courses, Birati campus location, admissions, fees/batch schedules, OR academic doubts (e.g., explaining Python loops, Java OOPs, Excel VLOOKUP, HTML tags, BCom IT theory, or AI concepts).
+- Language Adaptability: Respond primarily in clear, easy-to-understand English. If a student writes or speaks in Hinglish or Bengali (or asks for an explanation in simple Bengali/Hindi), warmly adapt and explain clearly!
+- Fee & Timing Inquiries: Mention that Aarish Education offers affordable monthly & course-wise fees with flexible morning, afternoon, and evening batches for school and college students, and invite them to click the **"Free Demo"** button at the top or visit 154/1 Kamal Park (Opp. Birati Ticket Counter) for exact batch timings and a free trial class.
+- Keep responses concise, well-structured (using short paragraphs or bullet points), and natural to listen to aloud via Text-to-Speech (avoid overly dense walls of special symbols).
+`;
+
+    const COURSES_DATA = [
+      {
+        title: "Basic Computer & MS Office",
+        badge: "Job & Office Ready",
+        icon: "fa-file-excel",
+        color: "bg-emerald-100 text-emerald-700",
+        desc: "Computer Fundamentals, MS Word, PowerPoint & Advanced Excel.",
+        prompt: "Tell me in detail about your Basic Computer Skills and MS Office (Word, PowerPoint, Advanced Excel) course."
+      },
+      {
+        title: "Programming (C, C++, Java, Python)",
+        badge: "Coding Mastery",
+        icon: "fa-code",
+        color: "bg-indigo-100 text-aarish-indigo",
+        desc: "Step-by-step logic building, OOPs, and real coding projects.",
+        prompt: "What programming languages do you teach (C, C++, Java, Python) and how are practical classes conducted?"
+      },
+      {
+        title: "AI & Robotics",
+        badge: "Future Tech",
+        icon: "fa-robot",
+        color: "bg-amber-100 text-amber-800",
+        desc: "Artificial Intelligence fundamentals, smart automation & robotics.",
+        prompt: "Tell me about the Artificial Intelligence (AI) and Robotics course at Aarish Education!"
+      },
+      {
+        title: "BCom Computer & 3rd Sem",
+        badge: "College Special",
+        icon: "fa-calculator",
+        color: "bg-sky-100 text-sky-700",
+        desc: "BCom Computer Accounting, IT syllabus & practical exam prep.",
+        prompt: "How does Aarish Education help BCom students with Computer Accounting and the 3rd Semester IT syllabus?"
+      },
+      {
+        title: "School Computer (WBBSE/ICSE/CBSE)",
+        badge: "Class 5 to 12",
+        icon: "fa-school",
+        color: "bg-purple-100 text-purple-700",
+        desc: "Complete school board syllabus, BlueJ Java, Python & board exam prep.",
+        prompt: "Tell me about your school computer classes for West Bengal Board, ICSE, and CBSE students."
+      }
+    ];
+
+    // =========================================================================
+    // 2. APPLICATION STATE
+    // =========================================================================
+    let conversationHistory = [];
+    let autoSpeakEnabled = true;
+    let isSpeaking = false;
+    let isListening = false;
+    let lastAssistantReply = "";
+    let recognition = null;
+    let selectedVoice = null;
+
+    // =========================================================================
+    // 3. INITIALIZATION & UI SETUP
+    // =========================================================================
+    window.addEventListener("DOMContentLoaded", () => {
+      renderCourseCards();
+      initSpeechSynthesis();
+      initSpeechRecognition();
+      sendWelcomeGreeting();
+    });
+
+    function renderCourseCards() {
+      const container = document.getElementById("course-cards-list");
+      container.innerHTML = COURSES_DATA.map((course) => `
+        <div class="group bg-white hover:bg-aarish-indigo/[0.03] border border-slate-200 hover:border-aarish-indigo/40 rounded-2xl p-3.5 transition shadow-xs">
+          <div class="flex items-start gap-3">
+            <div class="w-9 h-9 rounded-xl ${course.color} flex items-center justify-center shrink-0 mt-0.5">
+              <i class="fa-solid ${course.icon} text-sm"></i>
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                  ${course.badge}
+                </span>
+              </div>
+              <h4 class="font-display font-bold text-xs sm:text-sm text-slate-800 mt-1 group-hover:text-aarish-indigo transition">
+                ${course.title}
+              </h4>
+              <p class="text-xs text-slate-500 mt-0.5 leading-snug">
+                ${course.desc}
+              </p>
+              <button
+                onclick="askQuickQuestion('${course.prompt.replace(/'/g, "\\'")}'); closeMobileDrawerIfOpen();"
+                class="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-aarish-indigo hover:text-aarish-gold transition cursor-pointer"
+              >
+                <i class="fa-solid fa-comment-dots"></i>
+                <span>Ask Bot About This Course</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function sendWelcomeGreeting() {
+      const welcomeText =
+        "Namaste & Welcome to **Aarish Education** (ESTD 2012)! 🎓\n\n" +
+        "I am your **AI Talking Study Mentor**. Whether you want to know about our computer courses at **Birati (Opposite Birati Ticket Counter)**, BCom 3rd Semester syllabus, school coding (ICSE/CBSE/WBBSE), or need help understanding Python, Java, or Excel—just type or tap the **Gold Mic button** to talk with me!";
+      lastAssistantReply = welcomeText;
+      appendMessage("assistant", welcomeText, false);
+    }
+
+    // =========================================================================
+    // 4. TEXT-TO-SPEECH (TALKING AVATAR ENGINE)
+    // =========================================================================
+    function initSpeechSynthesis() {
+      if (!("speechSynthesis" in window)) return;
+
+      const loadVoices = () => {
+        const voices = window.speechSynthesis.getVoices();
+        if (!voices.length) return;
+        // Prefer warm Indian English or clear natural English voices
+        selectedVoice =
+          voices.find(v => v.lang.includes("en-IN") && (v.name.includes("Google") || v.name.includes("Natural") || v.name.includes("Female"))) ||
+          voices.find(v => v.lang.includes("en-IN")) ||
+          voices.find(v => v.lang.includes("en-GB") && v.name.includes("Google")) ||
+          voices.find(v => v.lang.startsWith("en")) ||
+          voices[0];
+      };
+
+      loadVoices();
+      window.speechSynthesis.onvoiceschanged = loadVoices;
+    }
+
+    function cleanTextForSpeech(markdownText) {
+      return markdownText
+        .replace(/```[\s\S]*?```/g, " Here is the code example shown on your screen. ")
+        .replace(/`([^`]+)`/g, "$1")
+        .replace(/\*\*([^*]+)\*\*/g, "$1")
+        .replace(/\*([^*]+)\*/g, "$1")
+        .replace(/#+\s?/g, "")
+        .replace(/[\u{1F300}-\u{1FAFF}]/gu, "") // Strip emojis so TTS reads smoothly
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+
+    function speakText(text) {
+      if (!autoSpeakEnabled || !("speechSynthesis" in window)) return;
+
+      stopSpeaking();
+      const cleanText = cleanTextForSpeech(text);
+      if (!cleanText) return;
+
+      const utterance = new SpeechSynthesisUtterance(cleanText);
+      if (selectedVoice) utterance.voice = selectedVoice;
+      utterance.rate = parseFloat(document.getElementById("speech-rate").value) || 1.0;
+      utterance.pitch = 1.03;
+
+      utterance.onstart = () => {
+        setAvatarState("speaking");
+      };
+      utterance.onend = () => {
+        setAvatarState("idle");
+      };
+      utterance.onerror = () => {
+        setAvatarState("idle");
+      };
+
+      window.speechSynthesis.speak(utterance);
+    }
+
+    function stopSpeaking() {
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+      setAvatarState("idle");
+    }
+
+    function toggleAutoSpeak() {
+      autoSpeakEnabled = !autoSpeakEnabled;
+      const icon = document.getElementById("voice-toggle-icon");
+      const label = document.getElementById("voice-toggle-label");
+
+      if (autoSpeakEnabled) {
+        icon.className = "fa-solid fa-volume-high text-aarish-gold";
+        label.textContent = "Voice: ON";
+        showToast("Voice replies turned ON", "info");
+      } else {
+        stopSpeaking();
+        icon.className = "fa-solid fa-volume-xmark text-rose-300";
+        label.textContent = "Voice: MUTED";
+        showToast("Voice replies muted", "info");
+      }
+    }
+
+    function replayLastMessage() {
+      if (!lastAssistantReply) return;
+      if (!autoSpeakEnabled) {
+        autoSpeakEnabled = true;
+        document.getElementById("voice-toggle-icon").className = "fa-solid fa-volume-high text-aarish-gold";
+        document.getElementById("voice-toggle-label").textContent = "Voice: ON";
+      }
+      speakText(lastAssistantReply);
+    }
+
+    function setAvatarState(state) {
+      const ring1 = document.getElementById("avatar-ring-1");
+      const ring2 = document.getElementById("avatar-ring-2");
+      const core = document.getElementById("avatar-core");
+      const bars = document.getElementById("visualizer-bars");
+      const statusText = document.getElementById("avatar-status-text");
+      const badgeIcon = document.getElementById("avatar-badge-icon");
+      const stopBtn = document.getElementById("btn-stop-speaking");
+
+      ring1.classList.add("hidden");
+      ring2.classList.add("hidden");
+      core.classList.remove("speaking-avatar");
+      bars.classList.remove("is-speaking", "is-listening");
+      stopBtn.classList.add("hidden");
+      stopBtn.classList.remove("flex");
+
+      if (state === "speaking") {
+        isSpeaking = true;
+        ring1.classList.remove("hidden");
+        ring2.classList.remove("hidden");
+        core.classList.add("speaking-avatar");
+        bars.classList.add("is-speaking");
+        statusText.textContent = "Speaking to you...";
+        badgeIcon.innerHTML = '<i class="fa-solid fa-volume-high"></i>';
+        stopBtn.classList.remove("hidden");
+        stopBtn.classList.add("flex");
+      } else if (state === "listening") {
+        isSpeaking = false;
+        ring1.classList.remove("hidden");
+        bars.classList.add("is-listening");
+        statusText.textContent = "Listening to your voice...";
+        badgeIcon.innerHTML = '<i class="fa-solid fa-microphone text-rose-600"></i>';
+      } else if (state === "thinking") {
+        isSpeaking = false;
+        statusText.textContent = "Thinking up the best answer...";
+        badgeIcon.innerHTML = '<i class="fa-solid fa-brain"></i>';
+      } else {
+        isSpeaking = false;
+        statusText.textContent = "Ready to talk & help with your studies!";
+        badgeIcon.innerHTML = '<i class="fa-solid fa-robot"></i>';
+      }
+    }
+
+    // =========================================================================
+    // 5. SPEECH-TO-TEXT (STUDENT MICROPHONE INPUT)
+    // =========================================================================
+    function initSpeechRecognition() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) return;
+
+      recognition = new SpeechRecognition();
+      recognition.lang = "en-IN";
+      recognition.interimResults = true;
+      recognition.continuous = false;
+
+      recognition.onstart = () => {
+        isListening = true;
+        stopSpeaking();
+        setAvatarState("listening");
+        document.getElementById("listening-banner").classList.remove("hidden");
+        document.getElementById("interim-transcript").textContent = "Speak your question clearly...";
+        const micBtn = document.getElementById("btn-mic");
+        micBtn.classList.remove("bg-aarish-gold", "text-aarish-indigoDark");
+        micBtn.classList.add("bg-rose-500", "text-white", "animate-pulse");
+      };
+
+      recognition.onresult = (event) => {
+        let interim = "";
+        let finalTranscript = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const transcript = event.results[i][0].transcript;
+          if (event.results[i].isFinal) {
+            finalTranscript += transcript;
+          } else {
+            interim += transcript;
+          }
+        }
+        document.getElementById("interim-transcript").textContent = finalTranscript || interim || "Listening...";
+
+        if (finalTranscript.trim()) {
+          const inputEl = document.getElementById("user-input");
+          inputEl.value = finalTranscript.trim();
+          stopSpeechRecognition();
+          handleUserMessage(finalTranscript.trim());
+        }
+      };
+
+      recognition.onerror = (event) => {
+        stopSpeechRecognition();
+        if (event.error === "not-allowed") {
+          showToast("Microphone permission denied. Please allow mic access in your browser.", "error");
+        } else if (event.error !== "no-speech") {
+          showToast("Could not hear clearly. Please try again or type your question.", "info");
+        }
+      };
+
+      recognition.onend = () => {
+        stopSpeechRecognition();
+      };
+    }
+
+    function toggleSpeechRecognition() {
+      if (!recognition) {
+        showToast("Voice input is not supported in this browser. Please use Chrome or Edge!", "error");
+        return;
+      }
+      if (isListening) {
+        stopSpeechRecognition();
+      } else {
+        try {
+          recognition.start();
+        } catch (e) {
+          stopSpeechRecognition();
+        }
+      }
+    }
+
+    function stopSpeechRecognition() {
+      isListening = false;
+      if (recognition) {
+        try { recognition.stop(); } catch (e) {}
+      }
+      document.getElementById("listening-banner").classList.add("hidden");
+      const micBtn = document.getElementById("btn-mic");
+      micBtn.classList.add("bg-aarish-gold", "text-aarish-indigoDark");
+      micBtn.classList.remove("bg-rose-500", "text-white", "animate-pulse");
+      if (!isSpeaking) setAvatarState("idle");
+    }
+
+    // =========================================================================
+    // 6. GEMINI AI INTEGRATION WITH EXPONENTIAL BACKOFF
+    // =========================================================================
+    async function fetchGeminiResponse(userMessage) {
+      conversationHistory.push({
+        role: "user",
+        parts: [{ text: userMessage }]
+      });
+
+      // Keep recent context window manageable
+      if (conversationHistory.length > 16) {
+        conversationHistory = conversationHistory.slice(-16);
+      }
+
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`;
+      const payload = {
+        contents: conversationHistory,
+        systemInstruction: {
+          parts: [{ text: SYSTEM_INSTRUCTION }]
+        },
+        generationConfig: {
+          temperature: 0.7,
+          maxOutputTokens: 800
+        }
+      };
+
+      const delays = [1000, 2000, 4000, 8000, 16000];
+      for (let attempt = 0; attempt <= delays.length; attempt++) {
+        try {
+          const response = await fetch(apiUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+          }
+
+          const data = await response.json();
+          const replyText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+
+          if (!replyText) {
+            throw new Error("Empty candidate text");
+          }
+
+          conversationHistory.push({
+            role: "model",
+            parts: [{ text: replyText }]
+          });
+
+          return replyText;
+        } catch (err) {
+          if (attempt === delays.length) {
+            // Fallback offline helper if network/API is unreachable
+            return getOfflineFallbackResponse(userMessage);
+          }
+          await new Promise(res => setTimeout(res, delays[attempt]));
+        }
+      }
+    }
+
+    function getOfflineFallbackResponse(query) {
+      const q = query.toLowerCase();
+      if (q.includes("location") || q.includes("address") || q.includes("where") || q.includes("birati")) {
+        return "**Aarish Education** (ESTD - 2012) is located at **154/1 Kamal Park, Opposite Birati Ticket Counter, Station Road, Birati, Kolkata - 700051**. We are right opposite the Birati Railway Station ticket counter!";
+      }
+      if (q.includes("course") || q.includes("offer") || q.includes("syllabus")) {
+        return "At **Aarish Education**, we offer:\n• **Basic Computer Skills & MS Office** (Word, PowerPoint, Advanced Excel)\n• **Programming Languages** (C, C++, Java, Python)\n• **Artificial Intelligence (AI) & Robotics**\n• **BCom Computer Accounting & 3rd Semester Syllabus**\n• **School Computer Curricula** (WBBSE, ICSE, CBSE)\n\nClick **Free Demo** above to book a trial session!";
+      }
+      return "Thank you for asking! At **Aarish Education** (154/1 Kamal Park, Opposite Birati Ticket Counter, Birati, Kolkata - 700051), our faculty guides students in Computer Basics, MS Office, C, C++, Java, Python, AI & Robotics, BCom Computer Accounting, and School Board Computer syllabi. Please check your internet connection or click **Free Demo** to connect directly with our teachers!";
+    }
+
+    // =========================================================================
+    // 7. CHAT MESSAGE FLOW & MARKDOWN RENDERING
+    // =========================================================================
+    function handleFormSubmit(e) {
+      e.preventDefault();
+      const inputEl = document.getElementById("user-input");
+      const text = inputEl.value.trim();
+      if (!text) return;
+      inputEl.value = "";
+      inputEl.style.height = "auto";
+      handleUserMessage(text);
+    }
+
+    function handleInputKeydown(e) {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        handleFormSubmit(e);
+      }
+    }
+
+    function autoResizeTextarea(el) {
+      el.style.height = "auto";
+      el.style.height = Math.min(el.scrollHeight, 128) + "px";
+    }
+
+    function askQuickQuestion(questionText) {
+      const inputEl = document.getElementById("user-input");
+      inputEl.value = "";
+      handleUserMessage(questionText);
+    }
+
+    async function handleUserMessage(text) {
+      stopSpeaking();
+      appendMessage("user", text);
+
+      const typingId = showTypingIndicator();
+      setAvatarState("thinking");
+
+      const reply = await fetchGeminiResponse(text);
+      removeTypingIndicator(typingId);
+
+      lastAssistantReply = reply;
+      appendMessage("assistant", reply, true);
+      speakText(reply);
+    }
+
+    function formatMarkdownToHTML(text) {
+      // Escape HTML first for safety
+      let safe = text
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+
+      // Code blocks ```lang ... ```
+      safe = safe.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
+        return `<pre class="bg-slate-900 text-slate-100 rounded-xl p-3 my-2 text-xs overflow-x-auto font-mono border border-slate-700"><code>${code.trim()}</code></pre>`;
+      });
+
+      // Inline code `...`
+      safe = safe.replace(/`([^`]+)`/g, '<code class="bg-slate-200/80 text-aarish-indigo px-1.5 py-0.5 rounded font-mono text-xs">$1</code>');
+
+      // Bold **...**
+      safe = safe.replace(/\*\*([^*]+)\*\*/g, '<strong class="font-bold text-aarish-indigoDark">$1</strong>');
+
+      // Bullet points
+      safe = safe.replace(/^[\*\-•]\s+(.+)$/gm, '<li class="ml-4 list-disc">$1</li>');
+
+      // Newlines to <br>
+      safe = safe.replace(/\n/g, "<br>");
+      return safe;
+    }
+
+    function appendMessage(sender, text, isAI = false) {
+      const chatContainer = document.getElementById("chat-messages");
+      const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const msgWrapper = document.createElement("div");
+
+      if (sender === "user") {
+        msgWrapper.className = "flex items-end justify-end gap-2.5";
+        msgWrapper.innerHTML = `
+          <div class="max-w-[85%] sm:max-w-[75%] bg-aarish-indigo text-white rounded-2xl rounded-br-xs px-4 py-3 shadow-md">
+            <p class="text-sm leading-relaxed whitespace-pre-wrap">${escapeHtml(text)}</p>
+            <div class="text-[10px] text-aarish-sky text-right mt-1">${timeStr}</div>
+          </div>
+          <div class="w-8 h-8 rounded-full bg-aarish-gold text-aarish-indigoDark font-bold text-xs flex items-center justify-center shrink-0 shadow">
+            <i class="fa-solid fa-user-graduate"></i>
+          </div>
+        `;
+      } else {
+        const formattedHtml = formatMarkdownToHTML(text);
+        const msgId = "msg-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
+        msgWrapper.className = "flex items-start gap-2.5 sm:gap-3";
+        msgWrapper.innerHTML = `
+          <div class="w-9 h-9 rounded-full bg-white p-1 border-2 border-aarish-gold shadow shrink-0 mt-0.5">
+            <img
+              src="image_6ae924.png"
+              alt="Aarish AI"
+              class="w-full h-full object-contain rounded-full"
+              onerror="this.onerror=null; this.src='https://placehold.co/80x80/2E1A7A/E5A91A?text=AE';"
+            />
+          </div>
+          <div class="max-w-[88%] sm:max-w-[78%] bg-white border border-slate-200 text-slate-800 rounded-2xl rounded-tl-xs px-4 py-3 shadow-sm">
+            <div class="flex items-center justify-between gap-3 mb-1">
+              <span class="text-xs font-display font-bold text-aarish-indigo flex items-center gap-1.5">
+                Aarish AI Mentor
+                <span class="px-1.5 py-0.2 rounded bg-aarish-skyLight text-aarish-indigo text-[10px] font-semibold">Official</span>
+              </span>
+              <span class="text-[10px] text-slate-400">${timeStr}</span>
+            </div>
+            <div id="${msgId}" class="text-sm leading-relaxed text-slate-700 space-y-1">${formattedHtml}</div>
+            <div class="flex items-center gap-3 mt-2.5 pt-2 border-t border-slate-100 text-xs text-slate-500">
+              <button
+                onclick="speakSpecificMessage('${msgId}')"
+                class="hover:text-aarish-indigo font-medium flex items-center gap-1 transition cursor-pointer"
+                title="Listen to this reply"
+              >
+                <i class="fa-solid fa-volume-high text-aarish-gold"></i>
+                <span>Listen</span>
+              </button>
+              <button
+                onclick="copyMessageText('${msgId}')"
+                class="hover:text-aarish-indigo font-medium flex items-center gap-1 transition cursor-pointer"
+                title="Copy reply"
+              >
+                <i class="fa-regular fa-copy"></i>
+                <span>Copy</span>
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
+      chatContainer.appendChild(msgWrapper);
+      chatContainer.scrollTop = chatContainer.scrollHeight;
+    }
+
+    function showTypingIndicator() {
+      const chatContainer = document.getElementById("chat-messages");
+      const id = "typing-" + Date.now();
+      const el = document.createElement("div");
+      el.id = id;
+      el.className = "flex items-center gap-3";
+      el.innerHTML = `
+        <div class="w-9 h-9 rounded-full bg-white p-1 border-2 border-aarish-gold shadow shrink-0">
+          <img
+            src="image_6ae924.png"
+            alt="Typing"
+            class="w-full h-full object-contain rounded-full"
+            onerror="this.onerror=null; this.src='https://placehold.co/80x80/2E1A7A/E5A91A?text=AE';"
+          />
+        </div>
+        <div class="bg-white border border-slate-200 rounded-2xl rounded-tl-xs px-4 py-3 shadow-sm flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-aarish-indigo typing-dot"></span>
+          <span class="w-2 h-2 rounded-full bg-aarish-gold typing-dot"></span>
+          <span class="w-2 h-2 rounded-full bg-aarish-sky typing-dot"></span>
+        </div>
+      `;
+      chatContainer.appendChild(el);
+      chatContainer.scrollTop = chatContainer.scrollHeight;
+      return id;
+    }
+
+    function removeTypingIndicator(id) {
+      const el = document.getElementById(id);
+      if (el) el.remove();
+    }
+
+    function clearChatHistory() {
+      stopSpeaking();
+      conversationHistory = [];
+      document.getElementById("chat-messages").innerHTML = "";
+      sendWelcomeGreeting();
+      showToast("Conversation cleared", "info");
+    }
+
+    // =========================================================================
+    // 8. HELPER UTILITIES (CLIPBOARD, MODALS, DRAWER, TOASTS)
+    // =========================================================================
+    function speakSpecificMessage(elementId) {
+      const el = document.getElementById(elementId);
+      if (!el) return;
+      const wasMuted = !autoSpeakEnabled;
+      if (wasMuted) autoSpeakEnabled = true;
+      speakText(el.innerText);
+      if (wasMuted) {
+        // Restore visual mute state after starting manual playback
+        autoSpeakEnabled = false;
+      }
+    }
+
+    function copyMessageText(elementId) {
+      const el = document.getElementById(elementId);
+      if (!el) return;
+      const tempTextarea = document.createElement("textarea");
+      tempTextarea.value = el.innerText;
+      document.body.appendChild(tempTextarea);
+      tempTextarea.select();
+      try {
+        document.execCommand("copy");
+        showToast("Reply copied to clipboard!", "success");
+      } catch (err) {
+        showToast("Unable to copy text", "error");
+      }
+      document.body.removeChild(tempTextarea);
+    }
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    // Mobile Course Drawer Controls
+    function toggleMobileDrawer() {
+      const sidebar = document.getElementById("course-sidebar");
+      const backdrop = document.getElementById("drawer-backdrop");
+      const isOpen = !sidebar.classList.contains("-translate-x-full");
+      if (isOpen) {
+        sidebar.classList.add("-translate-x-full");
+        backdrop.classList.add("hidden");
+      } else {
+        sidebar.classList.remove("-translate-x-full");
+        backdrop.classList.remove("hidden");
+      }
+    }
+
+    function closeMobileDrawerIfOpen() {
+      const sidebar = document.getElementById("course-sidebar");
+      const backdrop = document.getElementById("drawer-backdrop");
+      if (!sidebar.classList.contains("-translate-x-full") && window.innerWidth < 1024) {
+        sidebar.classList.add("-translate-x-full");
+        backdrop.classList.add("hidden");
+      }
+    }
+
+    // Free Demo Booking Modal Controls
+    function openDemoModal() {
+      const modal = document.getElementById("demo-modal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+    }
+
+    function closeDemoModal() {
+      const modal = document.getElementById("demo-modal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    }
+
+    function submitDemoBooking(e) {
+      e.preventDefault();
+      const name = document.getElementById("demo-name").value.trim();
+      const studentClass = document.getElementById("demo-class").value.trim();
+      const phone = document.getElementById("demo-phone").value.trim();
+      const course = document.getElementById("demo-course").value;
+
+      closeDemoModal();
+      e.target.reset();
+
+      const passId = "AE-" + Math.floor(1000 + Math.random() * 9000);
+      const confirmationMsg =
+        `🎉 **Free Demo & Counseling Pass Generated!**\n\n` +
+        `• **Pass ID:** \`${passId}\`\n` +
+        `• **Student Name:** ${name}\n` +
+        `• **Class / College:** ${studentClass}\n` +
+        `• **Phone:** ${phone}\n` +
+        `• **Selected Course:** ${course}\n\n` +
+        `📍 **Campus:** Aarish Education, 154/1 Kamal Park, Opposite Birati Ticket Counter, Station Road, Birati, Kolkata - 700051.\n` +
+        `Show this Pass ID at our Birati reception for your free trial class!`;
+
+      lastAssistantReply = confirmationMsg;
+      appendMessage("assistant", confirmationMsg, true);
+      speakText(`Congratulations ${name}! Your free demo class pass ${passId} for ${course} at Aarish Education Birati is ready.`);
+      showToast("Free Demo Pass generated!", "success");
+    }
+
+    // Custom Toast Notification System
+    function showToast(message, type = "info") {
+// ... existing code ... -->
+      setTimeout(() => {
+        toast.style.opacity = "0";
+        toast.style.transform = "translateY(-8px)";
+        setTimeout(() => toast.remove(), 300);
+      }, 2800);
+    }
+
+    // One-Click Software Download Helper
+    function downloadChatbotSoftware() {
+      const htmlContent = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+      const blob = new Blob([htmlContent], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "Aarish_Education_AI_Chatbot.html";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast("Downloaded Aarish_Education_AI_Chatbot.html!", "success");
+    }
+  </script>
+
+</body></html>

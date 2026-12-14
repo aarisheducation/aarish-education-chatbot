@@ -1,0 +1,1292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aarish Education — Talking AI Student Assistant</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Plus Jakarta Sans -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <!-- Font Awesome for crisp academic & UI icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            aarish: {
+              indigo: '#2E1A7A',
+              indigoDark: '#1F1056',
+              indigoLight: '#4329A8',
+              gold: '#E5A91A',
+              goldLight: '#F6C648',
+              sky: '#4DA6FF',
+              skyLight: '#EBF5FF',
+              surface: '#F8FAFC'
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            display: ['Plus Jakarta Sans', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* Custom scrollbar for sleek chat experience */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(46, 26, 122, 0.2);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(46, 26, 122, 0.4);
+    }
+
+    /* Avatar speaking & listening soundwave animations */
+    @keyframes pulseRing {
+      0% { transform: scale(0.95); opacity: 0.8; }
+      70% { transform: scale(1.22); opacity: 0; }
+      100% { transform: scale(1.25); opacity: 0; }
+    }
+
+    @keyframes soundBar {
+      0%, 100% { height: 6px; }
+      50% { height: 24px; }
+    }
+
+    @keyframes avatarBounce {
+      0%, 100% { transform: translateY(0px) scale(1); }
+      50% { transform: translateY(-3px) scale(1.03); }
+    }
+
+    .speaking-ring {
+      animation: pulseRing 1.4s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+    }
+
+    .speaking-avatar {
+      animation: avatarBounce 0.65s ease-in-out infinite;
+    }
+
+    .wave-bar {
+      width: 4px;
+      height: 6px;
+      border-radius: 9999px;
+      transition: height 0.15s ease;
+    }
+
+    .is-speaking .wave-bar:nth-child(1) { animation: soundBar 0.55s ease-in-out infinite 0.0s; }
+    .is-speaking .wave-bar:nth-child(2) { animation: soundBar 0.45s ease-in-out infinite 0.1s; }
+    .is-speaking .wave-bar:nth-child(3) { animation: soundBar 0.65s ease-in-out infinite 0.2s; }
+    .is-speaking .wave-bar:nth-child(4) { animation: soundBar 0.40s ease-in-out infinite 0.15s; }
+    .is-speaking .wave-bar:nth-child(5) { animation: soundBar 0.50s ease-in-out infinite 0.05s; }
+
+    .is-listening .wave-bar:nth-child(1) { animation: soundBar 0.4s ease-in-out infinite 0.1s; }
+    .is-listening .wave-bar:nth-child(2) { animation: soundBar 0.35s ease-in-out infinite 0.25s; }
+    .is-listening .wave-bar:nth-child(3) { animation: soundBar 0.5s ease-in-out infinite 0.0s; }
+    .is-listening .wave-bar:nth-child(4) { animation: soundBar 0.35s ease-in-out infinite 0.2s; }
+    .is-listening .wave-bar:nth-child(5) { animation: soundBar 0.45s ease-in-out infinite 0.15s; }
+
+    /* Typing dots */
+    .typing-dot {
+      animation: typingFade 1.4s infinite ease-in-out both;
+    }
+    .typing-dot:nth-child(1) { animation-delay: -0.32s; }
+    .typing-dot:nth-child(2) { animation-delay: -0.16s; }
+    @keyframes typingFade {
+      0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; }
+      40% { transform: scale(1); opacity: 1; }
+    }
+
+    /* Hide scrollbar for horizontal quick chips */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans antialiased h-screen overflow-hidden flex flex-col">
+
+  <!-- Toast Notification Banner (Replaces alert()) -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Top Branded Header -->
+  <header class="bg-aarish-indigo text-white shadow-lg border-b-4 border-aarish-gold z-20 shrink-0">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2">
+      <!-- Brand Identity -->
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="relative shrink-0 bg-white p-1 rounded-2xl shadow-md border-2 border-aarish-gold">
+          <img
+            src="image_6ae924.png"
+            alt="Aarish Education Logo"
+            class="w-10 h-10 sm:w-12 sm:h-12 object-contain rounded-xl"
+            onerror="this.onerror=null; this.src='https://placehold.co/100x100/2E1A7A/E5A91A?text=AE';"
+          />
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="font-display font-extrabold text-base sm:text-xl tracking-tight text-white truncate">
+              AARISH EDUCATION
+            </h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-aarish-gold text-aarish-indigoDark">
+              ESTD - 2012
+            </span>
+          </div>
+          <p class="text-[11px] sm:text-xs text-aarish-sky flex items-center gap-1.5 truncate">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+            <span class="truncate">AI Talking Student Mentor • Birati, Kolkata</span>
+          </p>
+        </div>
+      </div>
+
+      <!-- Header Controls -->
+      <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+        <!-- Voice Auto-Speak Toggle -->
+        <button
+          id="btn-voice-toggle"
+          onclick="toggleAutoSpeak()"
+          title="Toggle Auto Voice Replies"
+          class="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-aarish-indigoLight hover:bg-white/15 border border-white/15 transition cursor-pointer"
+        >
+          <i id="voice-toggle-icon" class="fa-solid fa-volume-high text-aarish-gold"></i>
+          <span id="voice-toggle-label" class="hidden md:inline">Voice: ON</span>
+        </button>
+
+        <!-- Stop Speaking Button (Visible while speaking) -->
+        <button
+          id="btn-stop-speaking"
+          onclick="stopSpeaking()"
+          class="hidden items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-rose-500 hover:bg-rose-600 text-white shadow transition cursor-pointer"
+          title="Stop Speaking"
+        >
+          <i class="fa-solid fa-stop"></i>
+          <span class="hidden sm:inline">Stop</span>
+        </button>
+
+        <!-- Book Free Demo CTA -->
+        <button
+          onclick="openDemoModal()"
+          class="flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-aarish-gold hover:bg-aarish-goldLight text-aarish-indigoDark shadow-md transition transform active:scale-95 cursor-pointer"
+        >
+          <i class="fa-solid fa-calendar-check"></i>
+          <span>Free Demo</span>
+        </button>
+
+        <!-- Download Software HTML Button -->
+        <button
+          onclick="downloadChatbotSoftware()"
+          title="Download Chatbot File"
+          class="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/15 transition cursor-pointer"
+        >
+          <i class="fa-solid fa-download text-aarish-gold"></i>
+          <span class="hidden xl:inline">Save App</span>
+        </button>
+
+        <!-- Mobile Course Explorer Toggle -->
+        <button
+          onclick="toggleMobileDrawer()"
+          class="lg:hidden flex items-center justify-center w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
+          title="Courses & Campus Info"
+        >
+          <i class="fa-solid fa-graduation-cap text-aarish-gold"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace Layout -->
+  <div class="flex-1 max-w-7xl w-full mx-auto flex overflow-hidden relative">
+
+    <!-- Left / Sidebar: Animated Talking Avatar & Course Explorer -->
+    <aside
+      id="course-sidebar"
+      class="fixed inset-y-0 left-0 z-30 w-80 sm:w-96 lg:static lg:w-88 xl:w-96 bg-white border-r border-slate-200 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out shadow-2xl lg:shadow-none"
+    >
+      <!-- Mobile Drawer Close Header -->
+      <div class="lg:hidden flex items-center justify-between p-4 bg-aarish-indigo text-white">
+        <span class="font-display font-bold text-sm flex items-center gap-2">
+          <i class="fa-solid fa-graduation-cap text-aarish-gold"></i>
+          Aarish Education Guide
+        </span>
+        <button onclick="toggleMobileDrawer()" class="p-1.5 rounded-lg bg-white/10 hover:bg-white/20">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- Animated Talking AI Avatar Stage -->
+      <div class="p-5 bg-gradient-to-b from-aarish-indigo via-aarish-indigo to-aarish-indigoDark text-white text-center relative overflow-hidden shrink-0">
+        <!-- Decorative subtle glow -->
+        <div class="absolute -top-12 -right-12 w-36 h-36 bg-aarish-sky/20 rounded-full blur-2xl pointer-events-none"></div>
+        <div class="absolute -bottom-10 -left-10 w-32 h-32 bg-aarish-gold/20 rounded-full blur-2xl pointer-events-none"></div>
+
+        <!-- Avatar Badge with Pulse Rings -->
+        <div class="relative inline-flex items-center justify-center my-1">
+          <div id="avatar-ring-1" class="hidden absolute inset-0 rounded-full border-2 border-aarish-gold speaking-ring"></div>
+          <div id="avatar-ring-2" class="hidden absolute -inset-2 rounded-full border-2 border-aarish-sky speaking-ring" style="animation-delay: 0.4s;"></div>
+
+          <div id="avatar-core" class="relative w-20 h-20 rounded-full bg-white p-1.5 shadow-xl border-4 border-aarish-gold flex items-center justify-center transition-transform">
+            <img
+              src="image_6ae924.png"
+              alt="Aarish AI Avatar"
+              class="w-full h-full object-contain rounded-full"
+              onerror="this.onerror=null; this.src='https://placehold.co/120x120/2E1A7A/E5A91A?text=AI';"
+            />
+            <!-- Status badge -->
+            <span id="avatar-badge-icon" class="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-aarish-sky text-aarish-indigoDark border-2 border-white flex items-center justify-center text-xs shadow">
+              <i class="fa-solid fa-robot"></i>
+            </span>
+          </div>
+        </div>
+
+        <h2 class="font-display font-bold text-base mt-2 text-white">Aarish AI Study Buddy</h2>
+        <p id="avatar-status-text" class="text-xs text-aarish-sky mt-0.5 font-medium">
+          Ready to talk & help with your studies!
+        </p>
+
+        <!-- Dynamic Audio Visualizer Bars -->
+        <div id="visualizer-bars" class="flex items-center justify-center gap-1.5 h-7 mt-2.5">
+          <span class="wave-bar bg-aarish-gold"></span>
+          <span class="wave-bar bg-aarish-sky"></span>
+          <span class="wave-bar bg-white"></span>
+          <span class="wave-bar bg-aarish-sky"></span>
+          <span class="wave-bar bg-aarish-gold"></span>
+        </div>
+
+        <!-- Quick Voice Action Pill inside Avatar Card -->
+        <div class="mt-3 flex items-center justify-center gap-2">
+          <button
+            onclick="toggleSpeechRecognition()"
+            class="px-3.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-xs font-semibold text-white flex items-center gap-1.5 transition cursor-pointer"
+          >
+            <i class="fa-solid fa-microphone text-aarish-gold"></i>
+            <span>Tap to Speak</span>
+          </button>
+          <button
+            onclick="replayLastMessage()"
+            class="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-medium text-aarish-sky flex items-center gap-1 transition cursor-pointer"
+            title="Replay last AI reply"
+          >
+            <i class="fa-solid fa-rotate-right"></i>
+            <span>Replay</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Scrollable Course Explorer & Campus Info -->
+      <div class="flex-1 overflow-y-auto p-4 space-y-4">
+        <!-- Institute Campus Card -->
+        <div class="bg-aarish-skyLight/70 border border-aarish-sky/30 rounded-2xl p-3.5">
+          <div class="flex items-start gap-2.5">
+            <div class="w-8 h-8 rounded-xl bg-aarish-indigo text-aarish-gold flex items-center justify-center shrink-0 mt-0.5">
+              <i class="fa-solid fa-location-dot"></i>
+            </div>
+            <div>
+              <h3 class="text-xs font-bold uppercase tracking-wider text-aarish-indigo">Campus Location</h3>
+              <p class="text-xs text-slate-700 mt-1 leading-relaxed">
+                <strong>154/1 Kamal Park</strong>, Opposite Birati Ticket Counter, Station Road, Birati, Kolkata - 700051
+              </p>
+              <button
+                onclick="askQuickQuestion('How do I reach Aarish Education near Birati Station and what are your class timings?')"
+                class="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-aarish-indigo hover:text-aarish-indigoLight cursor-pointer"
+              >
+                <span>Ask about timings & directions</span>
+                <i class="fa-solid fa-arrow-right text-[10px]"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Courses List Header -->
+        <div class="flex items-center justify-between">
+          <h3 class="font-display font-bold text-sm text-aarish-indigo flex items-center gap-2">
+            <i class="fa-solid fa-book-open-reader text-aarish-gold"></i>
+            <span>Explore Courses</span>
+          </h3>
+          <span class="text-[11px] font-medium text-slate-500">Tap to ask AI</span>
+        </div>
+
+        <!-- Course Cards Container -->
+        <div id="course-cards-list" class="space-y-2.5">
+          <!-- Populated dynamically via JS -->
+        </div>
+      </div>
+    </aside>
+
+    <!-- Backdrop for Mobile Drawer -->
+    <div
+      id="drawer-backdrop"
+      onclick="toggleMobileDrawer()"
+      class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-20 hidden lg:hidden"
+    ></div>
+
+    <!-- Right / Main Conversational Chat Area -->
+    <main class="flex-1 flex flex-col bg-slate-50 min-w-0 relative">
+
+      <!-- Top Sub-bar: Quick Controls & Voice Selector -->
+      <div class="bg-white border-b border-slate-200 px-3 sm:px-6 py-2 flex items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2 text-xs text-slate-600 truncate">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-aarish-indigo/5 text-aarish-indigo font-semibold">
+            <i class="fa-solid fa-sparkles text-aarish-gold"></i>
+            <span>Ask in English, Hinglish, or Bengali</span>
+          </span>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <!-- Speech Rate Selector -->
+          <select
+            id="speech-rate"
+            title="Voice Speed"
+            class="text-xs bg-slate-100 border border-slate-200 rounded-lg px-2 py-1 text-slate-700 font-medium focus:outline-none focus:border-aarish-indigo cursor-pointer"
+          >
+            <option value="0.9">0.9x Calm</option>
+            <option value="1.0" selected>1.0x Normal</option>
+            <option value="1.15">1.15x Fast</option>
+          </select>
+
+          <!-- Clear Chat -->
+          <button
+            onclick="clearChatHistory()"
+            title="Clear Conversation"
+            class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 transition flex items-center gap-1 cursor-pointer"
+          >
+            <i class="fa-solid fa-trash-can"></i>
+            <span class="hidden sm:inline">Clear</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Messages Viewport -->
+      <div id="chat-messages" class="flex-1 overflow-y-auto px-3 sm:px-6 py-5 space-y-4 scroll-smooth">
+        <!-- Messages injected here -->
+      </div>
+
+      <!-- Live Speech Recognition Transcript Banner (Shown while listening) -->
+      <div id="listening-banner" class="hidden mx-3 sm:mx-6 mb-2 p-3 rounded-2xl bg-aarish-indigo text-white shadow-lg border border-aarish-gold/60 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <span class="relative flex h-3.5 w-3.5 shrink-0">
+            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+            <span class="relative inline-flex rounded-full h-3.5 w-3.5 bg-rose-500"></span>
+          </span>
+          <div class="min-w-0">
+            <p class="text-[11px] uppercase tracking-wider text-aarish-gold font-bold">Listening to Student...</p>
+            <p id="interim-transcript" class="text-sm text-white truncate italic">Speak your question clearly...</p>
+          </div>
+        </div>
+        <button
+          onclick="stopSpeechRecognition()"
+          class="px-3 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-xs font-bold shrink-0 cursor-pointer"
+        >
+          Done
+        </button>
+      </div>
+
+      <!-- Bottom Input & Quick-Ask Dock -->
+      <div class="bg-white border-t border-slate-200 px-3 sm:px-6 py-3 shrink-0 shadow-[0_-4px_15px_rgba(0,0,0,0.03)]">
+        <!-- Quick Starter Chips -->
+        <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-2.5">
+          <button onclick="askQuickQuestion('What courses do you offer at Aarish Education?')" class="shrink-0 px-3 py-1.5 rounded-full bg-aarish-indigo/5 hover:bg-aarish-indigo hover:text-white text-aarish-indigo text-xs font-semibold border border-aarish-indigo/15 transition cursor-pointer">
+            🎓 Courses Offered
+          </button>
+          <button onclick="askQuickQuestion('Where is Aarish Education located?')" class="shrink-0 px-3 py-1.5 rounded-full bg-aarish-indigo/5 hover:bg-aarish-indigo hover:text-white text-aarish-indigo text-xs font-semibold border border-aarish-indigo/15 transition cursor-pointer">
+            📍 Location & Address
+          </button>
+          <button onclick="askQuickQuestion('Tell me about BCom Computer Accounting & 3rd Semester Syllabus')" class="shrink-0 px-3 py-1.5 rounded-full bg-aarish-indigo/5 hover:bg-aarish-indigo hover:text-white text-aarish-indigo text-xs font-semibold border border-aarish-indigo/15 transition cursor-pointer">
+            📊 BCom 3rd Sem Computer
+          </button>
+          <button onclick="askQuickQuestion('Explain Python vs Java for a beginner student')" class="shrink-0 px-3 py-1.5 rounded-full bg-aarish-indigo/5 hover:bg-aarish-indigo hover:text-white text-aarish-indigo text-xs font-semibold border border-aarish-indigo/15 transition cursor-pointer">
+            💻 Python vs Java
+          </button>
+          <button onclick="askQuickQuestion('Do you teach ICSE, CBSE, and West Bengal Board school computer syllabus?')" class="shrink-0 px-3 py-1.5 rounded-full bg-aarish-indigo/5 hover:bg-aarish-indigo hover:text-white text-aarish-indigo text-xs font-semibold border border-aarish-indigo/15 transition cursor-pointer">
+            🏫 ICSE / CBSE / WBBSE
+          </button>
+          <button onclick="askQuickQuestion('Tell me about Artificial Intelligence (AI) & Robotics classes')" class="shrink-0 px-3 py-1.5 rounded-full bg-aarish-indigo/5 hover:bg-aarish-indigo hover:text-white text-aarish-indigo text-xs font-semibold border border-aarish-indigo/15 transition cursor-pointer">
+            🤖 AI & Robotics
+          </button>
+        </div>
+
+        <!-- Text + Mic Input Form -->
+        <form id="chat-form" onsubmit="handleFormSubmit(event)" class="flex items-end gap-2">
+          <!-- Microphone Talk Button -->
+          <button
+            type="button"
+            id="btn-mic"
+            onclick="toggleSpeechRecognition()"
+            title="Speak to Aarish AI (Microphone)"
+            class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-aarish-gold hover:bg-aarish-goldLight text-aarish-indigoDark flex items-center justify-center shadow-md transition transform active:scale-95 shrink-0 cursor-pointer"
+          >
+            <i id="mic-icon" class="fa-solid fa-microphone text-lg"></i>
+          </button>
+
+          <!-- Expanding Input Field -->
+          <div class="flex-1 relative">
+            <textarea
+              id="user-input"
+              rows="1"
+              placeholder="Ask any question about courses, coding, BCom, or school syllabus..."
+              class="w-full resize-none rounded-2xl border-2 border-slate-200 focus:border-aarish-indigo bg-slate-50 focus:bg-white px-4 py-3 text-sm text-slate-800 placeholder-slate-400 focus:outline-none transition max-h-32 leading-snug"
+              onkeydown="handleInputKeydown(event)"
+              oninput="autoResizeTextarea(this)"
+            ></textarea>
+          </div>
+
+          <!-- Send Button -->
+          <button
+            type="submit"
+            id="btn-send"
+            title="Send Question"
+            class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-aarish-indigo hover:bg-aarish-indigoLight text-white flex items-center justify-center shadow-md transition transform active:scale-95 shrink-0 cursor-pointer"
+          >
+            <i class="fa-solid fa-paper-plane text-base"></i>
+          </button>
+        </form>
+      </div>
+    </main>
+  </div>
+
+  <!-- Free Demo & Student Counseling Modal -->
+  <div id="demo-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+    <div class="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border-2 border-aarish-gold animate-fade-in">
+      <!-- Modal Header -->
+      <div class="bg-aarish-indigo text-white p-5 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-white p-1 flex items-center justify-center">
+            <img
+              src="image_6ae924.png"
+              alt="Logo"
+              class="w-full h-full object-contain"
+              onerror="this.onerror=null; this.src='https://placehold.co/80x80/2E1A7A/E5A91A?text=AE';"
+            />
+          </div>
+          <div>
+            <h3 class="font-display font-bold text-base">Book Free Demo Class</h3>
+            <p class="text-xs text-aarish-sky">Aarish Education • Birati Campus</p>
+          </div>
+        </div>
+        <button onclick="closeDemoModal()" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- Modal Form -->
+      <form onsubmit="submitDemoBooking(event)" class="p-5 space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1">Student Full Name *</label>
+          <input
+            type="text"
+            id="demo-name"
+            required
+            placeholder="e.g., Rahul Sharma"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-aarish-indigo focus:outline-none text-sm"
+          />
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1">Class / College *</label>
+            <input
+              type="text"
+              id="demo-class"
+              required
+              placeholder="e.g., Class 10 / BCom 3rd Sem"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-aarish-indigo focus:outline-none text-sm"
+            />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1">Phone / WhatsApp *</label>
+            <input
+              type="tel"
+              id="demo-phone"
+              required
+              placeholder="e.g., 98300XXXXX"
+              class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-aarish-indigo focus:outline-none text-sm"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1">Interested Course *</label>
+          <select
+            id="demo-course"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-aarish-indigo focus:outline-none text-sm bg-white"
+          >
+            <option value="Basic Computer Skills & MS Office">Basic Computer Skills & MS Office (Word, PPT, Adv. Excel)</option>
+            <option value="Programming Languages (C, C++, Java, Python)">Programming Languages (C, C++, Java, Python)</option>
+            <option value="Artificial Intelligence (AI) & Robotics">Artificial Intelligence (AI) & Robotics</option>
+            <option value="BCom Computer Accounting & 3rd Sem Syllabus">BCom Computer Accounting & 3rd Sem Syllabus</option>
+            <option value="School Computer Curriculum (WBBSE / ICSE / CBSE)">School Computer Curriculum (WBBSE / ICSE / CBSE)</option>
+          </select>
+        </div>
+
+        <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900 flex items-start gap-2">
+          <i class="fa-solid fa-circle-info text-aarish-gold mt-0.5"></i>
+          <span>Visit us at <strong>154/1 Kamal Park, Opp. Birati Ticket Counter</strong> for a free hands-on lab session & career counseling!</span>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onclick="closeDemoModal()"
+            class="px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            class="px-5 py-2.5 rounded-xl text-xs font-bold bg-aarish-indigo hover:bg-aarish-indigoLight text-white shadow-md flex items-center gap-2 cursor-pointer"
+          >
+            <i class="fa-solid fa-check-circle text-aarish-gold"></i>
+            <span>Confirm Free Demo</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. CONFIGURATION & INSTITUTE KNOWLEDGE BASE
+    // =========================================================================
+    const apiKey = ""; // Runtime environment automatically injects API key
+    const GEMINI_MODEL = "gemini-3-flash-preview";
+
+    const SYSTEM_INSTRUCTION = `
+You are "Aarish AI", the official warm, encouraging, and intelligent talking student mentor & chatbot for **Aarish Education** (ESTD - 2012).
+
+OFFICIAL INSTITUTE PROFILE:
+- Name: Aarish Education (Established 2012 — over a decade of excellence in computer & academic technology education)
+- Campus Address: 154/1 Kamal Park, Opposite Birati Ticket Counter, Station Road, Birati, Kolkata - 700051 (Very convenient walking distance right opposite Birati Railway Station ticket counter).
+- Courses Offered:
+  1. Basic Computer Skills & Digital Literacy (Fundamentals, Windows, Internet, Typing, File Management)
+  2. MS Office Mastery (MS Word, MS PowerPoint, and Advanced Excel with formulas, pivot tables & data analysis)
+  3. Programming Languages (C, C++, Core & Advanced Java, Python Programming with hands-on coding labs)
+  4. Artificial Intelligence (AI) & Robotics (Future-ready AI tools, prompt engineering, logic building, sensors & robotics fundamentals)
+  5. BCom Computer Accounting & 3rd Semester Syllabus (Tailored for Calcutta University / West Bengal State University BCom students: IT & Its Application in Business, Computerized Accounting, Tally/Excel practicals & exam preparation)
+  6. School Computer Curricula (Complete board-aligned coaching for West Bengal Board [WBBSE/WBCHSE], ICSE/ISC [Java, BlueJ], and CBSE [Python, AI, IT])
+
+YOUR PERSONALITY & COMMUNICATION RULES:
+- Tone: Friendly, motivating, patient, clear, and respectful—like a favorite computer teacher.
+- Answer ANY question a student asks! Whether it's about Aarish Education's courses, Birati campus location, admissions, fees/batch schedules, OR academic doubts (e.g., explaining Python loops, Java OOPs, Excel VLOOKUP, HTML tags, BCom IT theory, or AI concepts).
+- Language Adaptability: Respond primarily in clear, easy-to-understand English. If a student writes or speaks in Hinglish or Bengali (or asks for an explanation in simple Bengali/Hindi), warmly adapt and explain clearly!
+- Fee & Timing Inquiries: Mention that Aarish Education offers affordable monthly & course-wise fees with flexible morning, afternoon, and evening batches for school and college students, and invite them to click the **"Free Demo"** button at the top or visit 154/1 Kamal Park (Opp. Birati Ticket Counter) for exact batch timings and a free trial class.
+- Keep responses concise, well-structured (using short paragraphs or bullet points), and natural to listen to aloud via Text-to-Speech (avoid overly dense walls of special symbols).
+`;
+
+    const COURSES_DATA = [
+      {
+        title: "Basic Computer & MS Office",
+        badge: "Job & Office Ready",
+        icon: "fa-file-excel",
+        color: "bg-emerald-100 text-emerald-700",
+        desc: "Computer Fundamentals, MS Word, PowerPoint & Advanced Excel.",
+        prompt: "Tell me in detail about your Basic Computer Skills and MS Office (Word, PowerPoint, Advanced Excel) course."
+      },
+      {
+        title: "Programming (C, C++, Java, Python)",
+        badge: "Coding Mastery",
+        icon: "fa-code",
+        color: "bg-indigo-100 text-aarish-indigo",
+        desc: "Step-by-step logic building, OOPs, and real coding projects.",
+        prompt: "What programming languages do you teach (C, C++, Java, Python) and how are practical classes conducted?"
+      },
+      {
+        title: "AI & Robotics",
+        badge: "Future Tech",
+        icon: "fa-robot",
+        color: "bg-amber-100 text-amber-800",
+        desc: "Artificial Intelligence fundamentals, smart automation & robotics.",
+        prompt: "Tell me about the Artificial Intelligence (AI) and Robotics course at Aarish Education!"
+      },
+      {
+        title: "BCom Computer & 3rd Sem",
+        badge: "College Special",
+        icon: "fa-calculator",
+        color: "bg-sky-100 text-sky-700",
+        desc: "BCom Computer Accounting, IT syllabus & practical exam prep.",
+        prompt: "How does Aarish Education help BCom students with Computer Accounting and the 3rd Semester IT syllabus?"
+      },
+      {
+        title: "School Computer (WBBSE/ICSE/CBSE)",
+        badge: "Class 5 to 12",
+        icon: "fa-school",
+        color: "bg-purple-100 text-purple-700",
+        desc: "Complete school board syllabus, BlueJ Java, Python & board exam prep.",
+        prompt: "Tell me about your school computer classes for West Bengal Board, ICSE, and CBSE students."
+      }
+    ];
+
+    // =========================================================================
+    // 2. APPLICATION STATE
+    // =========================================================================
+    let conversationHistory = [];
+    let autoSpeakEnabled = true;
+    let isSpeaking = false;
+    let isListening = false;
+    let lastAssistantReply = "";
+    let recognition = null;
+    let selectedVoice = null;
+
+    // =========================================================================
+    // 3. INITIALIZATION & UI SETUP
+    // =========================================================================
+    window.addEventListener("DOMContentLoaded", () => {
+      renderCourseCards();
+      initSpeechSynthesis();
+      initSpeechRecognition();
+      sendWelcomeGreeting();
+    });
+
+    function renderCourseCards() {
+      const container = document.getElementById("course-cards-list");
+      container.innerHTML = COURSES_DATA.map((course) => `
+        <div class="group bg-white hover:bg-aarish-indigo/[0.03] border border-slate-200 hover:border-aarish-indigo/40 rounded-2xl p-3.5 transition shadow-xs">
+          <div class="flex items-start gap-3">
+            <div class="w-9 h-9 rounded-xl ${course.color} flex items-center justify-center shrink-0 mt-0.5">
+              <i class="fa-solid ${course.icon} text-sm"></i>
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                  ${course.badge}
+                </span>
+              </div>
+              <h4 class="font-display font-bold text-xs sm:text-sm text-slate-800 mt-1 group-hover:text-aarish-indigo transition">
+                ${course.title}
+              </h4>
+              <p class="text-xs text-slate-500 mt-0.5 leading-snug">
+                ${course.desc}
+              </p>
+              <button
+                onclick="askQuickQuestion('${course.prompt.replace(/'/g, "\\'")}'); closeMobileDrawerIfOpen();"
+                class="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-aarish-indigo hover:text-aarish-gold transition cursor-pointer"
+              >
+                <i class="fa-solid fa-comment-dots"></i>
+                <span>Ask Bot About This Course</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function sendWelcomeGreeting() {
+      const welcomeText =
+        "Namaste & Welcome to **Aarish Education** (ESTD 2012)! 🎓\n\n" +
+        "I am your **AI Talking Study Mentor**. Whether you want to know about our computer courses at **Birati (Opposite Birati Ticket Counter)**, BCom 3rd Semester syllabus, school coding (ICSE/CBSE/WBBSE), or need help understanding Python, Java, or Excel—just type or tap the **Gold Mic button** to talk with me!";
+      lastAssistantReply = welcomeText;
+      appendMessage("assistant", welcomeText, false);
+    }
+
+    // =========================================================================
+    // 4. TEXT-TO-SPEECH (TALKING AVATAR ENGINE)
+    // =========================================================================
+    function initSpeechSynthesis() {
+      if (!("speechSynthesis" in window)) return;
+
+      const loadVoices = () => {
+        const voices = window.speechSynthesis.getVoices();
+        if (!voices.length) return;
+        // Prefer warm Indian English or clear natural English voices
+        selectedVoice =
+          voices.find(v => v.lang.includes("en-IN") && (v.name.includes("Google") || v.name.includes("Natural") || v.name.includes("Female"))) ||
+          voices.find(v => v.lang.includes("en-IN")) ||
+          voices.find(v => v.lang.includes("en-GB") && v.name.includes("Google")) ||
+          voices.find(v => v.lang.startsWith("en")) ||
+          voices[0];
+      };
+
+      loadVoices();
+      window.speechSynthesis.onvoiceschanged = loadVoices;
+    }
+
+    function cleanTextForSpeech(markdownText) {
+      return markdownText
+        .replace(/```[\s\S]*?```/g, " Here is the code example shown on your screen. ")
+        .replace(/`([^`]+)`/g, "$1")
+        .replace(/\*\*([^*]+)\*\*/g, "$1")
+        .replace(/\*([^*]+)\*/g, "$1")
+        .replace(/#+\s?/g, "")
+        .replace(/[\u{1F300}-\u{1FAFF}]/gu, "") // Strip emojis so TTS reads smoothly
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+
+    function speakText(text) {
+      if (!autoSpeakEnabled || !("speechSynthesis" in window)) return;
+
+      stopSpeaking();
+      const cleanText = cleanTextForSpeech(text);
+      if (!cleanText) return;
+
+      const utterance = new SpeechSynthesisUtterance(cleanText);
+      if (selectedVoice) utterance.voice = selectedVoice;
+      utterance.rate = parseFloat(document.getElementById("speech-rate").value) || 1.0;
+      utterance.pitch = 1.03;
+
+      utterance.onstart = () => {
+        setAvatarState("speaking");
+      };
+      utterance.onend = () => {
+        setAvatarState("idle");
+      };
+      utterance.onerror = () => {
+        setAvatarState("idle");
+      };
+
+      window.speechSynthesis.speak(utterance);
+    }
+
+    function stopSpeaking() {
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+      setAvatarState("idle");
+    }
+
+    function toggleAutoSpeak() {
+      autoSpeakEnabled = !autoSpeakEnabled;
+      const icon = document.getElementById("voice-toggle-icon");
+      const label = document.getElementById("voice-toggle-label");
+
+      if (autoSpeakEnabled) {
+        icon.className = "fa-solid fa-volume-high text-aarish-gold";
+        label.textContent = "Voice: ON";
+        showToast("Voice replies turned ON", "info");
+      } else {
+        stopSpeaking();
+        icon.className = "fa-solid fa-volume-xmark text-rose-300";
+        label.textContent = "Voice: MUTED";
+        showToast("Voice replies muted", "info");
+      }
+    }
+
+    function replayLastMessage() {
+      if (!lastAssistantReply) return;
+      if (!autoSpeakEnabled) {
+        autoSpeakEnabled = true;
+        document.getElementById("voice-toggle-icon").className = "fa-solid fa-volume-high text-aarish-gold";
+        document.getElementById("voice-toggle-label").textContent = "Voice: ON";
+      }
+      speakText(lastAssistantReply);
+    }
+
+    function setAvatarState(state) {
+      const ring1 = document.getElementById("avatar-ring-1");
+      const ring2 = document.getElementById("avatar-ring-2");
+      const core = document.getElementById("avatar-core");
+      const bars = document.getElementById("visualizer-bars");
+      const statusText = document.getElementById("avatar-status-text");
+      const badgeIcon = document.getElementById("avatar-badge-icon");
+      const stopBtn = document.getElementById("btn-stop-speaking");
+
+      ring1.classList.add("hidden");
+      ring2.classList.add("hidden");
+      core.classList.remove("speaking-avatar");
+      bars.classList.remove("is-speaking", "is-listening");
+      stopBtn.classList.add("hidden");
+      stopBtn.classList.remove("flex");
+
+      if (state === "speaking") {
+        isSpeaking = true;
+        ring1.classList.remove("hidden");
+        ring2.classList.remove("hidden");
+        core.classList.add("speaking-avatar");
+        bars.classList.add("is-speaking");
+        statusText.textContent = "Speaking to you...";
+        badgeIcon.innerHTML = '<i class="fa-solid fa-volume-high"></i>';
+        stopBtn.classList.remove("hidden");
+        stopBtn.classList.add("flex");
+      } else if (state === "listening") {
+        isSpeaking = false;
+        ring1.classList.remove("hidden");
+        bars.classList.add("is-listening");
+        statusText.textContent = "Listening to your voice...";
+        badgeIcon.innerHTML = '<i class="fa-solid fa-microphone text-rose-600"></i>';
+      } else if (state === "thinking") {
+        isSpeaking = false;
+        statusText.textContent = "Thinking up the best answer...";
+        badgeIcon.innerHTML = '<i class="fa-solid fa-brain"></i>';
+      } else {
+        isSpeaking = false;
+        statusText.textContent = "Ready to talk & help with your studies!";
+        badgeIcon.innerHTML = '<i class="fa-solid fa-robot"></i>';
+      }
+    }
+
+    // =========================================================================
+    // 5. SPEECH-TO-TEXT (STUDENT MICROPHONE INPUT)
+    // =========================================================================
+    function initSpeechRecognition() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) return;
+
+      recognition = new SpeechRecognition();
+      recognition.lang = "en-IN";
+      recognition.interimResults = true;
+      recognition.continuous = false;
+
+      recognition.onstart = () => {
+        isListening = true;
+        stopSpeaking();
+        setAvatarState("listening");
+        document.getElementById("listening-banner").classList.remove("hidden");
+        document.getElementById("interim-transcript").textContent = "Speak your question clearly...";
+        const micBtn = document.getElementById("btn-mic");
+        micBtn.classList.remove("bg-aarish-gold", "text-aarish-indigoDark");
+        micBtn.classList.add("bg-rose-500", "text-white", "animate-pulse");
+      };
+
+      recognition.onresult = (event) => {
+        let interim = "";
+        let finalTranscript = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const transcript = event.results[i][0].transcript;
+          if (event.results[i].isFinal) {
+            finalTranscript += transcript;
+          } else {
+            interim += transcript;
+          }
+        }
+        document.getElementById("interim-transcript").textContent = finalTranscript || interim || "Listening...";
+
+        if (finalTranscript.trim()) {
+          const inputEl = document.getElementById("user-input");
+          inputEl.value = finalTranscript.trim();
+          stopSpeechRecognition();
+          handleUserMessage(finalTranscript.trim());
+        }
+      };
+
+      recognition.onerror = (event) => {
+        stopSpeechRecognition();
+        if (event.error === "not-allowed") {
+          showToast("Microphone permission denied. Please allow mic access in your browser.", "error");
+        } else if (event.error !== "no-speech") {
+          showToast("Could not hear clearly. Please try again or type your question.", "info");
+        }
+      };
+
+      recognition.onend = () => {
+        stopSpeechRecognition();
+      };
+    }
+
+    function toggleSpeechRecognition() {
+      if (!recognition) {
+        showToast("Voice input is not supported in this browser. Please use Chrome or Edge!", "error");
+        return;
+      }
+      if (isListening) {
+        stopSpeechRecognition();
+      } else {
+        try {
+          recognition.start();
+        } catch (e) {
+          stopSpeechRecognition();
+        }
+      }
+    }
+
+    function stopSpeechRecognition() {
+      isListening = false;
+      if (recognition) {
+        try { recognition.stop(); } catch (e) {}
+      }
+      document.getElementById("listening-banner").classList.add("hidden");
+      const micBtn = document.getElementById("btn-mic");
+      micBtn.classList.add("bg-aarish-gold", "text-aarish-indigoDark");
+      micBtn.classList.remove("bg-rose-500", "text-white", "animate-pulse");
+      if (!isSpeaking) setAvatarState("idle");
+    }
+
+    // =========================================================================
+    // 6. GEMINI AI INTEGRATION WITH EXPONENTIAL BACKOFF
+    // =========================================================================
+    async function fetchGeminiResponse(userMessage) {
+      conversationHistory.push({
+        role: "user",
+        parts: [{ text: userMessage }]
+      });
+
+      // Keep recent context window manageable
+      if (conversationHistory.length > 16) {
+        conversationHistory = conversationHistory.slice(-16);
+      }
+
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${apiKey}`;
+      const payload = {
+        contents: conversationHistory,
+        systemInstruction: {
+          parts: [{ text: SYSTEM_INSTRUCTION }]
+        },
+        generationConfig: {
+          temperature: 0.7,
+          maxOutputTokens: 800
+        }
+      };
+
+      const delays = [1000, 2000, 4000, 8000, 16000];
+      for (let attempt = 0; attempt <= delays.length; attempt++) {
+        try {
+          const response = await fetch(apiUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+          }
+
+          const data = await response.json();
+          const replyText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+
+          if (!replyText) {
+            throw new Error("Empty candidate text");
+          }
+
+          conversationHistory.push({
+            role: "model",
+            parts: [{ text: replyText }]
+          });
+
+          return replyText;
+        } catch (err) {
+          if (attempt === delays.length) {
+            // Fallback offline helper if network/API is unreachable
+            return getOfflineFallbackResponse(userMessage);
+          }
+          await new Promise(res => setTimeout(res, delays[attempt]));
+        }
+      }
+    }
+
+    function getOfflineFallbackResponse(query) {
+      const q = query.toLowerCase();
+      if (q.includes("location") || q.includes("address") || q.includes("where") || q.includes("birati")) {
+        return "**Aarish Education** (ESTD - 2012) is located at **154/1 Kamal Park, Opposite Birati Ticket Counter, Station Road, Birati, Kolkata - 700051**. We are right opposite the Birati Railway Station ticket counter!";
+      }
+      if (q.includes("course") || q.includes("offer") || q.includes("syllabus")) {
+        return "At **Aarish Education**, we offer:\n• **Basic Computer Skills & MS Office** (Word, PowerPoint, Advanced Excel)\n• **Programming Languages** (C, C++, Java, Python)\n• **Artificial Intelligence (AI) & Robotics**\n• **BCom Computer Accounting & 3rd Semester Syllabus**\n• **School Computer Curricula** (WBBSE, ICSE, CBSE)\n\nClick **Free Demo** above to book a trial session!";
+      }
+      return "Thank you for asking! At **Aarish Education** (154/1 Kamal Park, Opposite Birati Ticket Counter, Birati, Kolkata - 700051), our faculty guides students in Computer Basics, MS Office, C, C++, Java, Python, AI & Robotics, BCom Computer Accounting, and School Board Computer syllabi. Please check your internet connection or click **Free Demo** to connect directly with our teachers!";
+    }
+
+    // =========================================================================
+    // 7. CHAT MESSAGE FLOW & MARKDOWN RENDERING
+    // =========================================================================
+    function handleFormSubmit(e) {
+      e.preventDefault();
+      const inputEl = document.getElementById("user-input");
+      const text = inputEl.value.trim();
+      if (!text) return;
+      inputEl.value = "";
+      inputEl.style.height = "auto";
+      handleUserMessage(text);
+    }
+
+    function handleInputKeydown(e) {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        handleFormSubmit(e);
+      }
+    }
+
+    function autoResizeTextarea(el) {
+      el.style.height = "auto";
+      el.style.height = Math.min(el.scrollHeight, 128) + "px";
+    }
+
+    function askQuickQuestion(questionText) {
+      const inputEl = document.getElementById("user-input");
+      inputEl.value = "";
+      handleUserMessage(questionText);
+    }
+
+    async function handleUserMessage(text) {
+      stopSpeaking();
+      appendMessage("user", text);
+
+      const typingId = showTypingIndicator();
+      setAvatarState("thinking");
+
+      const reply = await fetchGeminiResponse(text);
+      removeTypingIndicator(typingId);
+
+      lastAssistantReply = reply;
+      appendMessage("assistant", reply, true);
+      speakText(reply);
+    }
+
+    function formatMarkdownToHTML(text) {
+      // Escape HTML first for safety
+      let safe = text
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+
+      // Code blocks ```lang ... ```
+      safe = safe.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
+        return `<pre class="bg-slate-900 text-slate-100 rounded-xl p-3 my-2 text-xs overflow-x-auto font-mono border border-slate-700"><code>${code.trim()}</code></pre>`;
+      });
+
+      // Inline code `...`
+      safe = safe.replace(/`([^`]+)`/g, '<code class="bg-slate-200/80 text-aarish-indigo px-1.5 py-0.5 rounded font-mono text-xs">$1</code>');
+
+      // Bold **...**
+      safe = safe.replace(/\*\*([^*]+)\*\*/g, '<strong class="font-bold text-aarish-indigoDark">$1</strong>');
+
+      // Bullet points
+      safe = safe.replace(/^[\*\-•]\s+(.+)$/gm, '<li class="ml-4 list-disc">$1</li>');
+
+      // Newlines to <br>
+      safe = safe.replace(/\n/g, "<br>");
+      return safe;
+    }
+
+    function appendMessage(sender, text, isAI = false) {
+      const chatContainer = document.getElementById("chat-messages");
+      const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const msgWrapper = document.createElement("div");
+
+      if (sender === "user") {
+        msgWrapper.className = "flex items-end justify-end gap-2.5";
+        msgWrapper.innerHTML = `
+          <div class="max-w-[85%] sm:max-w-[75%] bg-aarish-indigo text-white rounded-2xl rounded-br-xs px-4 py-3 shadow-md">
+            <p class="text-sm leading-relaxed whitespace-pre-wrap">${escapeHtml(text)}</p>
+            <div class="text-[10px] text-aarish-sky text-right mt-1">${timeStr}</div>
+          </div>
+          <div class="w-8 h-8 rounded-full bg-aarish-gold text-aarish-indigoDark font-bold text-xs flex items-center justify-center shrink-0 shadow">
+            <i class="fa-solid fa-user-graduate"></i>
+          </div>
+        `;
+      } else {
+        const formattedHtml = formatMarkdownToHTML(text);
+        const msgId = "msg-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
+        msgWrapper.className = "flex items-start gap-2.5 sm:gap-3";
+        msgWrapper.innerHTML = `
+          <div class="w-9 h-9 rounded-full bg-white p-1 border-2 border-aarish-gold shadow shrink-0 mt-0.5">
+            <img
+              src="image_6ae924.png"
+              alt="Aarish AI"
+              class="w-full h-full object-contain rounded-full"
+              onerror="this.onerror=null; this.src='https://placehold.co/80x80/2E1A7A/E5A91A?text=AE';"
+            />
+          </div>
+          <div class="max-w-[88%] sm:max-w-[78%] bg-white border border-slate-200 text-slate-800 rounded-2xl rounded-tl-xs px-4 py-3 shadow-sm">
+            <div class="flex items-center justify-between gap-3 mb-1">
+              <span class="text-xs font-display font-bold text-aarish-indigo flex items-center gap-1.5">
+                Aarish AI Mentor
+                <span class="px-1.5 py-0.2 rounded bg-aarish-skyLight text-aarish-indigo text-[10px] font-semibold">Official</span>
+              </span>
+              <span class="text-[10px] text-slate-400">${timeStr}</span>
+            </div>
+            <div id="${msgId}" class="text-sm leading-relaxed text-slate-700 space-y-1">${formattedHtml}</div>
+            <div class="flex items-center gap-3 mt-2.5 pt-2 border-t border-slate-100 text-xs text-slate-500">
+              <button
+                onclick="speakSpecificMessage('${msgId}')"
+                class="hover:text-aarish-indigo font-medium flex items-center gap-1 transition cursor-pointer"
+                title="Listen to this reply"
+              >
+                <i class="fa-solid fa-volume-high text-aarish-gold"></i>
+                <span>Listen</span>
+              </button>
+              <button
+                onclick="copyMessageText('${msgId}')"
+                class="hover:text-aarish-indigo font-medium flex items-center gap-1 transition cursor-pointer"
+                title="Copy reply"
+              >
+                <i class="fa-regular fa-copy"></i>
+                <span>Copy</span>
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
+      chatContainer.appendChild(msgWrapper);
+      chatContainer.scrollTop = chatContainer.scrollHeight;
+    }
+
+    function showTypingIndicator() {
+      const chatContainer = document.getElementById("chat-messages");
+      const id = "typing-" + Date.now();
+      const el = document.createElement("div");
+      el.id = id;
+      el.className = "flex items-center gap-3";
+      el.innerHTML = `
+        <div class="w-9 h-9 rounded-full bg-white p-1 border-2 border-aarish-gold shadow shrink-0">
+          <img
+            src="image_6ae924.png"
+            alt="Typing"
+            class="w-full h-full object-contain rounded-full"
+            onerror="this.onerror=null; this.src='https://placehold.co/80x80/2E1A7A/E5A91A?text=AE';"
+          />
+        </div>
+        <div class="bg-white border border-slate-200 rounded-2xl rounded-tl-xs px-4 py-3 shadow-sm flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-aarish-indigo typing-dot"></span>
+          <span class="w-2 h-2 rounded-full bg-aarish-gold typing-dot"></span>
+          <span class="w-2 h-2 rounded-full bg-aarish-sky typing-dot"></span>
+        </div>
+      `;
+      chatContainer.appendChild(el);
+      chatContainer.scrollTop = chatContainer.scrollHeight;
+      return id;
+    }
+
+    function removeTypingIndicator(id) {
+      const el = document.getElementById(id);
+      if (el) el.remove();
+    }
+
+    function clearChatHistory() {
+      stopSpeaking();
+      conversationHistory = [];
+      document.getElementById("chat-messages").innerHTML = "";
+      sendWelcomeGreeting();
+      showToast("Conversation cleared", "info");
+    }
+
+    // =========================================================================
+    // 8. HELPER UTILITIES (CLIPBOARD, MODALS, DRAWER, TOASTS)
+    // =========================================================================
+    function speakSpecificMessage(elementId) {
+      const el = document.getElementById(elementId);
+      if (!el) return;
+      const wasMuted = !autoSpeakEnabled;
+      if (wasMuted) autoSpeakEnabled = true;
+      speakText(el.innerText);
+      if (wasMuted) {
+        // Restore visual mute state after starting manual playback
+        autoSpeakEnabled = false;
+      }
+    }
+
+    function copyMessageText(elementId) {
+      const el = document.getElementById(elementId);
+      if (!el) return;
+      const tempTextarea = document.createElement("textarea");
+      tempTextarea.value = el.innerText;
+      document.body.appendChild(tempTextarea);
+      tempTextarea.select();
+      try {
+        document.execCommand("copy");
+        showToast("Reply copied to clipboard!", "success");
+      } catch (err) {
+        showToast("Unable to copy text", "error");
+      }
+      document.body.removeChild(tempTextarea);
+    }
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    // Mobile Course Drawer Controls
+    function toggleMobileDrawer() {
+      const sidebar = document.getElementById("course-sidebar");
+      const backdrop = document.getElementById("drawer-backdrop");
+      const isOpen = !sidebar.classList.contains("-translate-x-full");
+      if (isOpen) {
+        sidebar.classList.add("-translate-x-full");
+        backdrop.classList.add("hidden");
+      } else {
+        sidebar.classList.remove("-translate-x-full");
+        backdrop.classList.remove("hidden");
+      }
+    }
+
+    function closeMobileDrawerIfOpen() {
+      const sidebar = document.getElementById("course-sidebar");
+      const backdrop = document.getElementById("drawer-backdrop");
+      if (!sidebar.classList.contains("-translate-x-full") && window.innerWidth < 1024) {
+        sidebar.classList.add("-translate-x-full");
+        backdrop.classList.add("hidden");
+      }
+    }
+
+    // Free Demo Booking Modal Controls
+    function openDemoModal() {
+      const modal = document.getElementById("demo-modal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+    }
+
+    function closeDemoModal() {
+      const modal = document.getElementById("demo-modal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    }
+
+    function submitDemoBooking(e) {
+      e.preventDefault();
+      const name = document.getElementById("demo-name").value.trim();
+      const studentClass = document.getElementById("demo-class").value.trim();
+      const phone = document.getElementById("demo-phone").value.trim();
+      const course = document.getElementById("demo-course").value;
+
+      closeDemoModal();
+      e.target.reset();
+
+      const passId = "AE-" + Math.floor(1000 + Math.random() * 9000);
+      const confirmationMsg =
+        `🎉 **Free Demo & Counseling Pass Generated!**\n\n` +
+        `• **Pass ID:** \`${passId}\`\n` +
+        `• **Student Name:** ${name}\n` +
+        `• **Class / College:** ${studentClass}\n` +
+        `• **Phone:** ${phone}\n` +
+        `• **Selected Course:** ${course}\n\n` +
+        `📍 **Campus:** Aarish Education, 154/1 Kamal Park, Opposite Birati Ticket Counter, Station Road, Birati, Kolkata - 700051.\n` +
+        `Show this Pass ID at our Birati reception for your free trial class!`;
+
+      lastAssistantReply = confirmationMsg;
+      appendMessage("assistant", confirmationMsg, true);
+      speakText(`Congratulations ${name}! Your free demo class pass ${passId} for ${course} at Aarish Education Birati is ready.`);
+      showToast("Free Demo Pass generated!", "success");
+    }
+
+    // Custom Toast Notification System
+    function showToast(message, type = "info") {
+// ... existing code ... -->
+      setTimeout(() => {
+        toast.style.opacity = "0";
+        toast.style.transform = "translateY(-8px)";
+        setTimeout(() => toast.remove(), 300);
+      }, 2800);
+    }
+
+    // One-Click Software Download Helper
+    function downloadChatbotSoftware() {
+      const htmlContent = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+      const blob = new Blob([htmlContent], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "Aarish_Education_AI_Chatbot.html";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast("Downloaded Aarish_Education_AI_Chatbot.html!", "success");
+    }
+  </script>
+</body>
+</html>
